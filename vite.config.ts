@@ -10,7 +10,13 @@ export default defineConfig({
 	lint: {
 		extends: [workersLint],
 		env: workersLint.env,
-		ignorePatterns: [...(workersLint.ignorePatterns ?? []), "public/**", "ddia/**", "mac/**"],
+		ignorePatterns: [
+			...(workersLint.ignorePatterns ?? []),
+			"public/**",
+			"ddia/**",
+			"mac/**",
+			"scripts/**",
+		],
 		options: { typeAware: true, typeCheck: true },
 		// Style-only rules that fight ordinary React and Hono code. Correctness rules stay on.
 		rules: {

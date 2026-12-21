@@ -5,13 +5,15 @@
 	"scripts": {
 		"dev": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local && cf dev",
 		"build": "cf build",
-		"deploy": "cf deploy",
 		"check": "cf workers types && vp check",
 		"format": "vp fmt",
-		"test": "vp test run",
+		"test": "vp test run && node --test scripts/publish.test.mjs",
 		"typecheck": "cf workers types && vp check --no-fmt --no-lint",
 		"postinstall": "node scripts/pdf-assets.mjs",
-		"dev:ai": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local && cf dev --mode ai"
+		"dev:ai": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local && cf dev --mode ai",
+		"backup": "node scripts/backup.mjs",
+		"restore": "node scripts/restore.mjs",
+		"publish": "node scripts/publish.mjs"
 	},
 	"dependencies": {
 		"@fontsource-variable/hanken-grotesk": "^5.3.1",

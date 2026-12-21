@@ -11,7 +11,7 @@ npm run dev
 
 Open http://localhost:5173. Local data lives in `.cloudflare/state`; deleting that folder deletes it. Search uses keywords locally. Search by meaning, handwriting reading and "Ask my notes" need Workers AI, so they turn on once deployed.
 
-It is live at https://interview-prep.ankit992827.workers.dev. To publish changes: `npx cf deploy --secrets-file .env.production.local`.
+It is live at https://interview-prep.ankit992827.workers.dev. To publish changes, see below.
 
 ## Put it on Cloudflare (once)
 
@@ -31,6 +31,24 @@ After signing in with the passcode, open Security and choose "Set up Face ID". T
 A passkey only works on the web address where it was made, so settle on the address (a `workers.dev` one or your own domain) before setting it up.
 
 To try the lock screen locally, put `APP_PASSCODE=anything` in `.env.locked` and run `npx cf dev --mode locked`.
+
+## Working on it safely
+
+Build and try things locally (`npm run dev`, Margin Local). Your real notes are only online, and publishing moves code, never notes.
+
+| Command                                | What it does                                                                                                                                  |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run publish -- "what changed"`    | Checks, tests and backs up first, and stops if any of that fails. Then publishes, confirms every note is still there, and rebuilds Margin.app |
+| `npm run publish -- --check`           | The same checks and backup, without publishing                                                                                                |
+| `npm run backup`                       | Copies all online notes, PDFs and pictures to `~/Margin Backups`                                                                              |
+| `npm run restore -- "<backup folder>"` | Shows what a backup would put back. Add `--yes` to do it. Only adds what's missing                                                            |
+
+Add `--local` to back up or restore the local library.
+
+- Always publish with this command, not `cf deploy`, or there's no backup.
+- Files in `migrations/` may only add things. Publishing refuses ones that drop, rename or rewrite.
+- Deleted things stay in the Trash for 30 days, then are removed for good every night.
+- Backups leave out sign-in keys. After a full loss, sign in with the passcode and set up Face ID again.
 
 ## Mac app
 

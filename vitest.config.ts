@@ -5,5 +5,5 @@ const migrations = await readD1Migrations("migrations");
 
 export default defineConfig({
 	plugins: [cloudflareTest({ config: true })],
-	test: { provide: { migrations } },
+	test: { include: ["test/**/*.test.ts"], provide: { migrations } },
 });
