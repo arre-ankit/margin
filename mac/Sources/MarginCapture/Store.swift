@@ -28,7 +28,7 @@ enum Passcode {
 }
 
 enum Route: Hashable {
-	case everything, kind(String), topic(String), settings
+	case everything, kind(String), topic(String), trash, settings
 }
 
 @MainActor

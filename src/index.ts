@@ -10,6 +10,7 @@ import {
 	openWithPasskey,
 	removePasskey,
 } from "./passkeys.ts";
+import { destroy, discard, emptyOld, KEEP_DAYS, listTrash, restore } from "./trash.ts";
 import type { Bindings, EntryRow } from "./types.ts";
 
 type C = Context<{ Bindings: Bindings }>;
@@ -26,12 +27,13 @@ const STOP = new Set(
 );
 
 const SELECT = `SELECT e.*, p.title AS parent_title, p.kind AS parent_kind, g.title AS grand_title,
-	(SELECT count(*) FROM links l WHERE l.a = e.id OR l.b = e.id) AS links,
-	(SELECT count(*) FROM entries s WHERE s.kind = 'snippet' AND (s.parent_id = e.id
-		OR s.parent_id IN (SELECT id FROM entries c WHERE c.parent_id = e.id AND c.kind = 'chapter'))) AS snippets,
+	(SELECT count(*) FROM links l JOIN live o ON o.id = CASE WHEN l.a = e.id THEN l.b ELSE l.a END
+		WHERE l.a = e.id OR l.b = e.id) AS links,
+	(SELECT count(*) FROM live s WHERE s.kind = 'snippet' AND (s.parent_id = e.id
+		OR s.parent_id IN (SELECT id FROM live c WHERE c.parent_id = e.id AND c.kind = 'chapter'))) AS snippets,
 	(SELECT json_group_array(json_object('id', f.id, 'role', f.role, 'name', f.name, 'mime', f.mime, 'size', f.size))
 		FROM files f WHERE f.entry_id = e.id) AS files
-	FROM entries e LEFT JOIN entries p ON p.id = e.parent_id LEFT JOIN entries g ON g.id = p.parent_id`;
+	FROM live e LEFT JOIN live p ON p.id = e.parent_id LEFT JOIN live g ON g.id = p.parent_id`;
 
 const shape = (row: EntryRow) => ({
 	...row,
@@ -98,7 +100,7 @@ async function keywordIds(env: Bindings, query: string, limit: number): Promise<
 	}
 	const { results } = await env.DB.prepare(
 		`SELECT e.id FROM entries_fts JOIN entries e ON e.rowid = entries_fts.rowid
-			WHERE entries_fts MATCH ? ORDER BY bm25(entries_fts, 5.0, 1.0, 1.0) LIMIT ?`,
+			WHERE entries_fts MATCH ? AND e.deleted_at IS NULL ORDER BY bm25(entries_fts, 5.0, 1.0, 1.0) LIMIT ?`,
 	)
 		.bind(query, limit)
 		.all<{ id: string }>();
@@ -163,7 +165,7 @@ app.get("/session", (c) =>
 
 app.get("/topics", async (c) => {
 	const { results } = await c.env.DB.prepare(
-		`SELECT t.name, (SELECT count(*) FROM entries e WHERE e.topic = t.name AND (e.kind != 'chapter')) AS count
+		`SELECT t.name, (SELECT count(*) FROM live e WHERE e.topic = t.name AND (e.kind != 'chapter')) AS count
 			FROM topics t ORDER BY t.position, t.name`,
 	).all();
 	return c.json(results);
@@ -218,7 +220,7 @@ app.get("/entries/:id", async (c) => {
 			.all<EntryRow>(),
 		// Links made on a snippet inside this entry count as links of the entry too.
 		c.env.DB.prepare(
-			`WITH own(id) AS (SELECT ?1 UNION SELECT id FROM entries WHERE parent_id = ?1 AND kind = 'snippet')
+			`WITH own(id) AS (SELECT ?1 UNION SELECT id FROM live WHERE parent_id = ?1 AND kind = 'snippet')
 				SELECT CASE WHEN l.a IN (SELECT id FROM own) THEN l.b ELSE l.a END AS id,
 				CASE WHEN l.a IN (SELECT id FROM own) THEN l.a ELSE l.b END AS via
 				FROM links l WHERE l.a IN (SELECT id FROM own) OR l.b IN (SELECT id FROM own) ORDER BY l.created_at DESC`,
@@ -294,8 +296,13 @@ app.post("/entries", async (c) => {
 			now,
 		)
 		.run();
+	const saved = await getEntry(c.env, id);
+	if (!saved) {
+		// A retry of something that has since been moved to the trash. It arrived, so stop the retrying.
+		return c.json({ id, kind, parent_id: parentId, topic, meta: {}, files: [] }, 201);
+	}
 	c.executionCtx.waitUntil(index(c.env, id));
-	return c.json(shape((await getEntry(c.env, id))!), 201);
+	return c.json(shape(saved), 201);
 });
 
 app.patch("/entries/:id", async (c) => {
@@ -335,26 +342,21 @@ app.patch("/entries/:id", async (c) => {
 });
 
 app.delete("/entries/:id", async (c) => {
-	const ids = await subtree(c.env, c.req.param("id"));
-	const list = JSON.stringify(ids);
-	const { results: files } = await c.env.DB.prepare(
-		"SELECT id FROM files WHERE entry_id IN (SELECT value FROM json_each(?))",
-	)
-		.bind(list)
-		.all<{ id: string }>();
-	await c.env.DB.prepare("DELETE FROM entries WHERE id IN (SELECT value FROM json_each(?))")
-		.bind(list)
-		.run();
-	c.executionCtx.waitUntil(
-		(async () => {
-			for (let i = 0; i < files.length; i += 1000) {
-				await c.env.FILES.delete(files.slice(i, i + 1000).map((f) => f.id));
-			}
-			for (let i = 0; c.env.VECTORS && i < ids.length; i += 100) {
-				await c.env.VECTORS.deleteByIds(ids.slice(i, i + 100));
-			}
-		})(),
-	);
+	await discard(c.env, c.req.param("id"));
+	return c.json({ ok: true, keptDays: KEEP_DAYS });
+});
+
+app.get("/trash", async (c) => {
+	const rows = await listTrash(c.env);
+	return c.json({ days: KEEP_DAYS, entries: rows.map(shape) });
+});
+app.post("/trash/:id/restore", async (c) =>
+	(await restore(c.env, c.req.param("id")))
+		? c.json({ ok: true })
+		: bad(c, "This is no longer in the trash.", 404),
+);
+app.delete("/trash/:id", async (c) => {
+	await destroy(c.env, [c.req.param("id")]);
 	return c.json({ ok: true });
 });
 
@@ -472,7 +474,7 @@ app.get("/entries/:id/related", async (c) => {
 		ancestors(c.env, id),
 		subtree(c.env, id),
 		c.env.DB.prepare(
-			"SELECT title, body, extra FROM entries WHERE parent_id = ? AND kind = 'snippet' ORDER BY created_at DESC LIMIT 8",
+			"SELECT title, body, extra FROM live WHERE parent_id = ? AND kind = 'snippet' ORDER BY created_at DESC LIMIT 8",
 		)
 			.bind(id)
 			.all<EntryRow>(),
@@ -535,4 +537,7 @@ app.get("/youtube/:id", async (c) => {
 
 app.notFound((c) => c.json({ error: "Not found." }, 404));
 
-export default { fetch: app.fetch } satisfies ExportedHandler<Bindings>;
+export default {
+	fetch: app.fetch,
+	scheduled: (_event, env) => emptyOld(env),
+} satisfies ExportedHandler<Bindings>;

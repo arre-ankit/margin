@@ -18,6 +18,8 @@ export type EntryRow = {
 	position: number;
 	created_at: number;
 	updated_at: number;
+	deleted_at?: number | null;
+	inside?: number;
 	files?: string;
 	parent_title?: string | null;
 	parent_kind?: string | null;

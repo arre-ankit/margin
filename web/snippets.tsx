@@ -422,7 +422,7 @@ export function SnippetBody({ e }: { e: Entry }) {
 export function DeleteButton({
 	onDelete,
 	label = "Delete",
-	sureLabel = "Delete for good",
+	sureLabel = "Move to trash",
 }: {
 	onDelete: () => Promise<void>;
 	label?: string;

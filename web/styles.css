@@ -983,3 +983,8 @@ dialog > * + * {
 		opacity: 1;
 	}
 }
+
+.trash {
+	max-width: 760px;
+	margin-top: 16px;
+}

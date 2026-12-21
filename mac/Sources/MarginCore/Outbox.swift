@@ -160,8 +160,13 @@ public actor Outbox {
 			guard let image = try? Data(contentsOf: picture(capture.id)) else {
 				throw APIError.refused("The screenshot file is missing.")
 			}
-			_ = try await api.send(
-				"/entries/\(capture.id)/files/media?name=screenshot.png", "PUT", body: image, type: "image/png")
+			do {
+				_ = try await api.send(
+					"/entries/\(capture.id)/files/media?name=screenshot.png", "PUT", body: image, type: "image/png")
+			} catch APIError.gone {
+				// Its entry was deleted before the picture got there. Keep the picture instead of retrying forever.
+				throw APIError.refused("A screenshot's note was deleted before the picture arrived.")
+			}
 		}
 		return orphaned
 	}

@@ -53,6 +53,9 @@ export type Entry = {
 	links: number;
 	snippets: number;
 	via?: string;
+	deleted_at?: number | null;
+	/** How many other things were deleted along with this one. */
+	inside?: number;
 };
 export type EntryPage = {
 	entry: Entry;
@@ -112,6 +115,7 @@ export async function patch(id: string, fields: Partial<Entry>): Promise<Entry> 
 	changed();
 	return saved;
 }
+/** Moves it to the trash, along with everything in it. */
 export async function remove(id: string): Promise<void> {
 	await api(`/entries/${id}`, "DELETE");
 	changed();
@@ -145,7 +149,10 @@ export async function createWithFile(entry: NewEntry, file: Blob, name?: string)
 	try {
 		return await upload(saved.id, "media", file, name);
 	} catch (error) {
-		await remove(saved.id).catch(() => {});
+		await api(`/entries/${saved.id}`, "DELETE")
+			.then(() => api(`/trash/${saved.id}`, "DELETE"))
+			.catch(() => {});
+		changed();
 		throw error;
 	}
 }

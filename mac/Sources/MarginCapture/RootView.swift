@@ -19,7 +19,10 @@ struct RootView: View {
 				Section("Topics") {
 					ForEach(store.topics, id: \.self) { Label($0, systemImage: "number").tag(Route.topic($0)) }
 				}
-				Section { Label("Settings", systemImage: "gearshape").tag(Route.settings) }
+				Section {
+					Label("Trash", systemImage: "trash").tag(Route.trash)
+					Label("Settings", systemImage: "gearshape").tag(Route.settings)
+				}
 			}
 			.navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
 			.safeAreaInset(edge: .bottom) { captureStatus }
@@ -30,6 +33,7 @@ struct RootView: View {
 					case .everything: HomeView(title: "Everything", topic: nil)
 					case .topic(let name): HomeView(title: name, topic: name).id(name)
 					case .kind(let id): ShelfView(kind: Kind.of(id)).id(id)
+					case .trash: TrashView()
 					case .settings: SettingsView()
 					}
 				}

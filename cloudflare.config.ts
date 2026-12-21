@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, triggers } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 // Filled in once by `cf d1 create interview-prep` (see README). Local data uses its own id.
@@ -24,6 +24,8 @@ export default defineConfig(({ mode }) => {
 				traces: { enabled: true, headSamplingRate: 0.05 },
 				issues: { enabled: true },
 			},
+			// Every night, remove what has been in the trash for 30 days.
+			triggers: [triggers.scheduled({ schedule: "0 21 * * *" })],
 			env: {
 				DB: bindings.d1({
 					name: "interview-prep",

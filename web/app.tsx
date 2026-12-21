@@ -3,6 +3,7 @@ import { api, create, useApi } from "./api.ts";
 import type { Entry, Kind } from "./api.ts";
 import { EntryView, Peek } from "./entry.tsx";
 import { A, go, useUrl } from "./router.tsx";
+import { Trash } from "./trash.tsx";
 import { METHOD, openWithPasskey, passkeysWork, SecurityDialog } from "./security.tsx";
 import {
 	Composer,
@@ -108,6 +109,9 @@ export function App() {
 						</A>
 					))}
 				</nav>
+				<A href="/trash" className="button" aria-current={path === "/trash" ? "page" : undefined}>
+					Trash
+				</A>
 				{hasLock && (
 					<button type="button" onClick={() => setSecurity(true)}>
 						Security
@@ -121,6 +125,8 @@ export function App() {
 				<main>
 					{id ? (
 						<EntryView key={id} id={id} note={url.searchParams.get("note")} onPeek={setPeek} />
+					) : path === "/trash" ? (
+						<Trash />
 					) : shelf ? (
 						<Shelf key={path} {...shelf} onAdd={() => setAdding(shelf.kind)} />
 					) : (

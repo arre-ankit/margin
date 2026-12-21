@@ -109,6 +109,30 @@ public actor API {
 	}
 	public func delete(_ id: String) async throws { _ = try await send("/entries/\(id)", "DELETE") }
 
+	public struct Trashed: Decodable, Identifiable, Sendable {
+		public let id: String
+		public let entry: Entry
+		public let from: String?
+		public let inside: Int
+		public let deleted: Date
+		enum Keys: String, CodingKey { case parent_title, inside, deleted_at }
+		public init(from decoder: Decoder) throws {
+			entry = try Entry(from: decoder)
+			id = entry.id
+			let c = try decoder.container(keyedBy: Keys.self)
+			from = try c.decodeIfPresent(String.self, forKey: .parent_title)
+			inside = try c.decodeIfPresent(Int.self, forKey: .inside) ?? 0
+			deleted = Date(timeIntervalSince1970: try c.decode(Double.self, forKey: .deleted_at) / 1000)
+		}
+	}
+	public struct Trash: Decodable, Sendable {
+		public let days: Int
+		public let entries: [Trashed]
+	}
+	public func trash() async throws -> Trash { try await JSONDecoder().decode(Trash.self, from: send("/trash")) }
+	public func restore(_ id: String) async throws { _ = try await send("/trash/\(id)/restore", "POST") }
+	public func destroy(_ id: String) async throws { _ = try await send("/trash/\(id)", "DELETE") }
+
 	private struct Detail: Decodable { let links: [Link] }
 	public struct Link: Decodable, Sendable {
 		public let id: String

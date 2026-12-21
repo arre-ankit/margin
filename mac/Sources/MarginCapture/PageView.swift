@@ -87,9 +87,9 @@ struct PageView: View {
 			Button("Rename") { if !name.isEmpty { Task { await store.edit(e, ["title": name]) } } }
 		}
 		.confirmationDialog("Delete “\(e.name)” and everything in it?", isPresented: $deleting) {
-			Button("Delete", role: .destructive) { Task { await store.delete(e) } }
+			Button("Move to Trash", role: .destructive) { Task { await store.delete(e) } }
 		} message: {
-			Text("This also deletes it from the website. It can't be undone.")
+			Text("It also leaves the website. You can restore it from the Trash for 30 days.")
 		}
 		.sheet(isPresented: $linking) {
 			QuickPicker(prompt: "Link to…", canCreate: false, hiding: id, close: { linking = false }) { other in
@@ -263,9 +263,9 @@ struct SnippetCard: View {
 		.onHover { hovering = $0 }
 		.contextMenu { actions }
 		.confirmationDialog("Delete this note?", isPresented: $deleting) {
-			Button("Delete", role: .destructive) { Task { await store.delete(e) } }
+			Button("Move to Trash", role: .destructive) { Task { await store.delete(e) } }
 		} message: {
-			Text("This also deletes it from the website. It can't be undone.")
+			Text("It also leaves the website. You can restore it from the Trash for 30 days.")
 		}
 		.sheet(isPresented: $showing) {
 			VStack(spacing: 0) {
