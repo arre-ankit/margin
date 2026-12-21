@@ -1,0 +1,538 @@
+import { Hono } from "hono";
+import type { Context } from "hono";
+import { answer, CLOSE, index, LOOSE, nearest, searchableText, transcribe } from "./ai.ts";
+import { login, logout, requireSession } from "./auth.ts";
+import {
+	addOptions,
+	addPasskey,
+	listPasskeys,
+	openOptions,
+	openWithPasskey,
+	removePasskey,
+} from "./passkeys.ts";
+import type { Bindings, EntryRow } from "./types.ts";
+
+type C = Context<{ Bindings: Bindings }>;
+
+const KINDS = new Set(["book", "chapter", "video", "problem", "note", "snippet"]);
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+const ROLES = new Set(["pdf", "media"]);
+const MAX_UPLOAD = 100 * 1024 * 1024; // the request limit on Cloudflare Free and Pro
+const MAX_META = 1_500_000; // a D1 row holds 2 MB
+const STOP = new Set(
+	"about after also and any are because been but can could does each for from has have how into its just like more most not one only other our out over should some such than that the their them then there these they this those through too use used using very was were what when where which while who why will with would you your http https www com chapter first book note notes video part".split(
+		" ",
+	),
+);
+
+const SELECT = `SELECT e.*, p.title AS parent_title, p.kind AS parent_kind, g.title AS grand_title,
+	(SELECT count(*) FROM links l WHERE l.a = e.id OR l.b = e.id) AS links,
+	(SELECT count(*) FROM entries s WHERE s.kind = 'snippet' AND (s.parent_id = e.id
+		OR s.parent_id IN (SELECT id FROM entries c WHERE c.parent_id = e.id AND c.kind = 'chapter'))) AS snippets,
+	(SELECT json_group_array(json_object('id', f.id, 'role', f.role, 'name', f.name, 'mime', f.mime, 'size', f.size))
+		FROM files f WHERE f.entry_id = e.id) AS files
+	FROM entries e LEFT JOIN entries p ON p.id = e.parent_id LEFT JOIN entries g ON g.id = p.parent_id`;
+
+const shape = (row: EntryRow) => ({
+	...row,
+	meta: JSON.parse(row.meta) as object,
+	files: JSON.parse(row.files ?? "[]") as Array<{ id: string; role: string }>,
+});
+
+const getEntry = (env: Bindings, id: string) =>
+	env.DB.prepare(`${SELECT} WHERE e.id = ?`).bind(id).first<EntryRow>();
+
+async function getMany(env: Bindings, ids: Array<string>): Promise<Array<EntryRow>> {
+	if (!ids.length) {
+		return [];
+	}
+	const { results } = await env.DB.prepare(
+		`${SELECT} WHERE e.id IN (SELECT value FROM json_each(?))`,
+	)
+		.bind(JSON.stringify(ids))
+		.all<EntryRow>();
+	const by = new Map(results.map((r) => [r.id, r]));
+	return ids.flatMap((id) => by.get(id) ?? []);
+}
+
+/** The entry plus everything under it. */
+async function subtree(env: Bindings, id: string): Promise<Array<string>> {
+	const { results } = await env.DB.prepare(
+		`WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT e.id FROM entries e JOIN t ON e.parent_id = t.id) SELECT id FROM t`,
+	)
+		.bind(id)
+		.all<{ id: string }>();
+	return results.map((r) => r.id);
+}
+
+async function ancestors(env: Bindings, id: string): Promise<Array<EntryRow>> {
+	const { results } = await env.DB.prepare(
+		`WITH RECURSIVE t(id, depth) AS (SELECT parent_id, 1 FROM entries WHERE id = ?
+			UNION SELECT e.parent_id, t.depth + 1 FROM entries e JOIN t ON e.id = t.id WHERE e.parent_id IS NOT NULL)
+			SELECT x.*, t.depth FROM t JOIN (${SELECT}) x ON x.id = t.id ORDER BY t.depth DESC`,
+	)
+		.bind(id)
+		.all<EntryRow>();
+	return results;
+}
+
+/** Turn typed text into a safe FTS query. "all" for search, "any" for finding related things. */
+function ftsQuery(text: string, how: "all" | "any"): string {
+	const words = [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
+	if (how === "all") {
+		return words
+			.slice(0, 12)
+			.map((w) => `"${w}"*`)
+			.join(" ");
+	}
+	return words
+		.filter((w) => w.length > 2 && !STOP.has(w) && !/^\d+$/.test(w))
+		.slice(0, 24)
+		.map((w) => `"${w}"`)
+		.join(" OR ");
+}
+
+async function keywordIds(env: Bindings, query: string, limit: number): Promise<Array<string>> {
+	if (!query) {
+		return [];
+	}
+	const { results } = await env.DB.prepare(
+		`SELECT e.id FROM entries_fts JOIN entries e ON e.rowid = entries_fts.rowid
+			WHERE entries_fts MATCH ? ORDER BY bm25(entries_fts, 5.0, 1.0, 1.0) LIMIT ?`,
+	)
+		.bind(query, limit)
+		.all<{ id: string }>();
+	return results.map((r) => r.id);
+}
+
+/** Exact words first, then things that mean the same. */
+async function search(env: Bindings, q: string, limit: number): Promise<Array<string>> {
+	const [words, meaning] = await Promise.all([
+		keywordIds(env, ftsQuery(q, "all"), limit),
+		nearest(env, q, 20),
+	]);
+	return [...new Set([...words, ...(meaning ?? [])])].slice(0, limit);
+}
+
+/** Closest in meaning first, then shared words. New entries take a few minutes to reach the meaning index. */
+async function similar(env: Bindings, text: string, minScore: number): Promise<string[]> {
+	const [meaning, words] = await Promise.all([
+		nearest(env, text, 20, minScore),
+		keywordIds(env, ftsQuery(text, "any"), 30),
+	]);
+	return [...new Set([...(meaning ?? []), ...words])];
+}
+
+const bad = (c: C, message: string, status: 400 | 404 | 413 = 400) =>
+	c.json({ error: message }, status);
+
+async function topicSaved(env: Bindings, topic: string | null): Promise<void> {
+	if (!topic) {
+		return;
+	}
+	await env.DB.prepare(
+		"INSERT OR IGNORE INTO topics (name, position) SELECT ?, coalesce(max(position), 0) + 1 FROM topics",
+	)
+		.bind(topic)
+		.run();
+}
+
+const cleanTopic = (value: unknown): string | null =>
+	typeof value === "string" && value.trim() ? value.trim().slice(0, 60) : null;
+
+const app = new Hono<{ Bindings: Bindings }>().basePath("/api");
+
+app.onError((error, c) => {
+	console.error(error);
+	return c.json({ error: "Something went wrong on the server. Try again." }, 500);
+});
+app.post("/login", login);
+app.post("/logout", logout);
+app.post("/passkeys/open/options", openOptions);
+app.post("/passkeys/open", openWithPasskey);
+app.use("*", requireSession);
+
+app.get("/passkeys", listPasskeys);
+app.post("/passkeys/options", addOptions);
+app.post("/passkeys", addPasskey);
+app.delete("/passkeys/:id", removePasskey);
+
+app.get("/session", (c) =>
+	c.json({ ok: true, ai: Boolean(c.env.AI), locked: Boolean(c.env.APP_PASSCODE) }),
+);
+
+app.get("/topics", async (c) => {
+	const { results } = await c.env.DB.prepare(
+		`SELECT t.name, (SELECT count(*) FROM entries e WHERE e.topic = t.name AND (e.kind != 'chapter')) AS count
+			FROM topics t ORDER BY t.position, t.name`,
+	).all();
+	return c.json(results);
+});
+
+app.post("/topics", async (c) => {
+	const topic = cleanTopic((await c.req.json<{ name?: unknown }>()).name);
+	if (!topic) {
+		return bad(c, "Give the topic a name.");
+	}
+	await topicSaved(c.env, topic);
+	return c.json({ name: topic }, 201);
+});
+
+app.get("/entries", async (c) => {
+	const where: Array<string> = [];
+	const args: Array<string | number> = [];
+	for (const [param, column] of [
+		["kind", "e.kind"],
+		["topic", "e.topic"],
+		["parent", "e.parent_id"],
+	] as const) {
+		const value = c.req.query(param);
+		if (value) {
+			where.push(`${column} = ?`);
+			args.push(value);
+		}
+	}
+	const before = Number(c.req.query("before"));
+	if (before) {
+		where.push("e.created_at < ?");
+		args.push(before);
+	}
+	const { results } = await c.env.DB.prepare(
+		`${SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY e.created_at DESC LIMIT 200`,
+	)
+		.bind(...args)
+		.all<EntryRow>();
+	return c.json(results.map(shape));
+});
+
+app.get("/entries/:id", async (c) => {
+	const id = c.req.param("id");
+	const entry = await getEntry(c.env, id);
+	if (!entry) {
+		return bad(c, "This entry no longer exists.", 404);
+	}
+	const [trail, children, linked] = await Promise.all([
+		ancestors(c.env, id),
+		c.env.DB.prepare(`${SELECT} WHERE e.parent_id = ? ORDER BY e.position, e.created_at`)
+			.bind(id)
+			.all<EntryRow>(),
+		// Links made on a snippet inside this entry count as links of the entry too.
+		c.env.DB.prepare(
+			`WITH own(id) AS (SELECT ?1 UNION SELECT id FROM entries WHERE parent_id = ?1 AND kind = 'snippet')
+				SELECT CASE WHEN l.a IN (SELECT id FROM own) THEN l.b ELSE l.a END AS id,
+				CASE WHEN l.a IN (SELECT id FROM own) THEN l.a ELSE l.b END AS via
+				FROM links l WHERE l.a IN (SELECT id FROM own) OR l.b IN (SELECT id FROM own) ORDER BY l.created_at DESC`,
+		)
+			.bind(id)
+			.all<{ id: string; via: string }>(),
+	]);
+	const via = new Map(linked.results.map((l) => [l.id, l.via]));
+	const links = await getMany(c.env, [...via.keys()]);
+	return c.json({
+		entry: shape(entry),
+		trail: trail.map(shape),
+		chapters: children.results.filter((r) => r.kind !== "snippet").map(shape),
+		snippets: children.results.filter((r) => r.kind === "snippet").map(shape),
+		links: links.map((r) => ({ ...shape(r), via: via.get(r.id) })),
+	});
+});
+
+type EntryInput = {
+	id?: unknown;
+	kind?: unknown;
+	parent_id?: unknown;
+	topic?: unknown;
+	title?: unknown;
+	body?: unknown;
+	extra?: unknown;
+	meta?: unknown;
+	position?: unknown;
+};
+
+app.post("/entries", async (c) => {
+	const input = await c.req.json<EntryInput>();
+	const kind = String(input.kind);
+	if (!KINDS.has(kind)) {
+		return bad(c, "Unknown kind of entry.");
+	}
+	const parentId = typeof input.parent_id === "string" ? input.parent_id : null;
+	const parent = parentId ? await getEntry(c.env, parentId) : null;
+	if (parentId && !parent) {
+		return bad(c, "The entry this belongs to no longer exists.", 404);
+	}
+	if (kind === "chapter" && parent?.kind !== "book") {
+		return bad(c, "Chapters belong to a book.");
+	}
+	const meta = JSON.stringify(input.meta ?? {});
+	const body = typeof input.body === "string" ? input.body : "";
+	if (meta.length + body.length > MAX_META) {
+		return bad(c, "That's too large for one entry. Split it, or attach it as a file.", 413);
+	}
+	const topic = parent ? parent.topic : cleanTopic(input.topic);
+	await topicSaved(c.env, topic);
+	// The Mac app picks the id itself, so retrying a capture after a dropped connection can't save it twice.
+	const id =
+		typeof input.id === "string" && UUID.test(input.id)
+			? input.id.toLowerCase()
+			: crypto.randomUUID();
+	const now = Date.now();
+	await c.env.DB.prepare(
+		`INSERT OR IGNORE INTO entries (id, kind, parent_id, topic, title, body, extra, meta, position, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	)
+		.bind(
+			id,
+			kind,
+			parentId,
+			topic,
+			typeof input.title === "string" ? input.title.trim().slice(0, 300) : "",
+			body,
+			typeof input.extra === "string" ? input.extra.slice(0, 20_000) : "",
+			meta,
+			Number(input.position) || 0,
+			now,
+			now,
+		)
+		.run();
+	c.executionCtx.waitUntil(index(c.env, id));
+	return c.json(shape((await getEntry(c.env, id))!), 201);
+});
+
+app.patch("/entries/:id", async (c) => {
+	const id = c.req.param("id");
+	const entry = await getEntry(c.env, id);
+	if (!entry) {
+		return bad(c, "This entry no longer exists.", 404);
+	}
+	const input = await c.req.json<EntryInput>();
+	const title = typeof input.title === "string" ? input.title.trim().slice(0, 300) : entry.title;
+	const body = typeof input.body === "string" ? input.body : entry.body;
+	const meta = input.meta
+		? JSON.stringify({ ...(JSON.parse(entry.meta) as object), ...input.meta })
+		: entry.meta;
+	if (meta.length + body.length > MAX_META) {
+		return bad(c, "That's too large for one entry. Split it, or attach it as a file.", 413);
+	}
+	await c.env.DB.prepare(
+		"UPDATE entries SET title = ?, body = ?, meta = ?, updated_at = ? WHERE id = ?",
+	)
+		.bind(title, body, meta, Date.now(), id)
+		.run();
+	if ("topic" in input) {
+		const topic = cleanTopic(input.topic);
+		await topicSaved(c.env, topic);
+		// Chapters and snippets always carry the topic of the thing they sit in.
+		await c.env.DB.prepare(
+			"UPDATE entries SET topic = ? WHERE id IN (SELECT value FROM json_each(?))",
+		)
+			.bind(topic, JSON.stringify(await subtree(c.env, id)))
+			.run();
+	}
+	if (title !== entry.title || body !== entry.body) {
+		c.executionCtx.waitUntil(index(c.env, id));
+	}
+	return c.json(shape((await getEntry(c.env, id))!));
+});
+
+app.delete("/entries/:id", async (c) => {
+	const ids = await subtree(c.env, c.req.param("id"));
+	const list = JSON.stringify(ids);
+	const { results: files } = await c.env.DB.prepare(
+		"SELECT id FROM files WHERE entry_id IN (SELECT value FROM json_each(?))",
+	)
+		.bind(list)
+		.all<{ id: string }>();
+	await c.env.DB.prepare("DELETE FROM entries WHERE id IN (SELECT value FROM json_each(?))")
+		.bind(list)
+		.run();
+	c.executionCtx.waitUntil(
+		(async () => {
+			for (let i = 0; i < files.length; i += 1000) {
+				await c.env.FILES.delete(files.slice(i, i + 1000).map((f) => f.id));
+			}
+			for (let i = 0; c.env.VECTORS && i < ids.length; i += 100) {
+				await c.env.VECTORS.deleteByIds(ids.slice(i, i + 100));
+			}
+		})(),
+	);
+	return c.json({ ok: true });
+});
+
+app.put("/entries/:id/files/:role", async (c) => {
+	const { id, role } = c.req.param();
+	const size = Number(c.req.header("content-length"));
+	const mime = c.req.header("content-type")?.split(";")[0] ?? "application/octet-stream";
+	if (!ROLES.has(role)) {
+		return bad(c, "Unknown file role.");
+	}
+	if (role === "pdf" && mime !== "application/pdf") {
+		return bad(c, "Choose a PDF file.");
+	}
+	if (!size || !c.req.raw.body) {
+		return bad(c, "That file is empty.");
+	}
+	if (size > MAX_UPLOAD) {
+		return bad(c, "Files can be up to 100 MB. Try splitting or compressing it.", 413);
+	}
+	const entry = await getEntry(c.env, id);
+	if (!entry) {
+		return bad(c, "This entry no longer exists.", 404);
+	}
+	const old = await c.env.DB.prepare("SELECT id FROM files WHERE entry_id = ? AND role = ?")
+		.bind(id, role)
+		.first<{ id: string }>();
+	const fileId = crypto.randomUUID();
+	const readable =
+		entry.kind === "snippet" &&
+		mime.startsWith("image/") &&
+		mime !== "image/svg+xml" &&
+		size < 8_000_000;
+	const bytes = readable ? await c.req.arrayBuffer() : null;
+	await c.env.FILES.put(fileId, bytes ?? c.req.raw.body, { httpMetadata: { contentType: mime } });
+	const name = decodeURIComponent(c.req.query("name") ?? "file").slice(0, 200);
+	await c.env.DB.prepare(
+		"INSERT OR REPLACE INTO files (id, entry_id, role, name, mime, size) VALUES (?, ?, ?, ?, ?, ?)",
+	)
+		.bind(fileId, id, role, name, mime, size)
+		.run();
+	if (old) {
+		c.executionCtx.waitUntil(c.env.FILES.delete(old.id));
+	}
+	if (bytes) {
+		c.executionCtx.waitUntil(transcribe(c.env, id, bytes, mime));
+	}
+	return c.json(shape((await getEntry(c.env, id))!), 201);
+});
+
+app.get("/files/:id", async (c) => {
+	const object = await c.env.FILES.get(c.req.param("id"), {
+		range: c.req.raw.headers,
+		onlyIf: c.req.raw.headers,
+	});
+	if (!object) {
+		return bad(c, "This file no longer exists.", 404);
+	}
+	const headers = new Headers({
+		etag: object.httpEtag,
+		"accept-ranges": "bytes",
+		"cache-control": "private, max-age=31536000, immutable",
+		// Uploaded HTML must never run as part of this app.
+		"content-security-policy":
+			"sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+		"x-content-type-options": "nosniff",
+	});
+	object.writeHttpMetadata(headers);
+	if (headers.get("content-type")?.includes("html")) {
+		headers.set("content-type", "text/plain; charset=utf-8");
+	}
+	if (!("body" in object)) {
+		return new Response(null, { status: 304, headers });
+	}
+	const range = object.range as { offset?: number; length?: number } | undefined;
+	if (c.req.header("range") && range) {
+		const start = range.offset ?? 0;
+		const length = range.length ?? object.size - start;
+		headers.set("content-range", `bytes ${start}-${start + length - 1}/${object.size}`);
+		headers.set("content-length", String(length));
+		return new Response(object.body, { status: 206, headers });
+	}
+	headers.set("content-length", String(object.size));
+	return new Response(object.body, { headers });
+});
+
+app.post("/links", async (c) => {
+	const { a, b } = await c.req.json<{ a: string; b: string }>();
+	if (typeof a !== "string" || typeof b !== "string" || a === b) {
+		return bad(c, "Pick two different things to link.");
+	}
+	if ((await getMany(c.env, [a, b])).length !== 2) {
+		return bad(c, "One of these no longer exists.", 404);
+	}
+	const [x, y] = [a, b].sort();
+	await c.env.DB.prepare("INSERT OR IGNORE INTO links (a, b, created_at) VALUES (?, ?, ?)")
+		.bind(x, y, Date.now())
+		.run();
+	return c.json({ ok: true }, 201);
+});
+
+app.delete("/links/:a/:b", async (c) => {
+	const [x, y] = [c.req.param("a"), c.req.param("b")].sort();
+	await c.env.DB.prepare("DELETE FROM links WHERE a = ? AND b = ?").bind(x, y).run();
+	return c.json({ ok: true });
+});
+
+/** Things elsewhere in the library that look related to this entry but aren't linked yet. */
+app.get("/entries/:id/related", async (c) => {
+	const id = c.req.param("id");
+	const entry = await getEntry(c.env, id);
+	if (!entry) {
+		return bad(c, "This entry no longer exists.", 404);
+	}
+	const [trail, below, own] = await Promise.all([
+		ancestors(c.env, id),
+		subtree(c.env, id),
+		c.env.DB.prepare(
+			"SELECT title, body, extra FROM entries WHERE parent_id = ? AND kind = 'snippet' ORDER BY created_at DESC LIMIT 8",
+		)
+			.bind(id)
+			.all<EntryRow>(),
+	]);
+	const text = [entry, ...own.results].map(searchableText).join("\n");
+	const ids = await similar(c.env, text, CLOSE);
+	const { results: linked } = await c.env.DB.prepare(
+		`SELECT a, b FROM links WHERE a IN (SELECT value FROM json_each(?1)) OR b IN (SELECT value FROM json_each(?1))`,
+	)
+		.bind(JSON.stringify(below))
+		.all<{ a: string; b: string }>();
+	const skip = new Set([...below, ...trail.map((t) => t.id), ...linked.flatMap((l) => [l.a, l.b])]);
+	const rows = await getMany(
+		c.env,
+		ids.filter((x) => !skip.has(x)),
+	);
+	const siblings = rows.filter((r) => !(r.kind === "snippet" && r.parent_id === entry.parent_id));
+	return c.json(siblings.slice(0, 5).map(shape));
+});
+
+app.get("/search", async (c) => {
+	const q = (c.req.query("q") ?? "").slice(0, 300);
+	return c.json((await getMany(c.env, await search(c.env, q, 60))).map(shape));
+});
+
+app.post("/ask", async (c) => {
+	const { question } = await c.req.json<{ question?: unknown }>();
+	if (typeof question !== "string" || !question.trim()) {
+		return bad(c, "Type a question first.");
+	}
+	if (!c.env.AI) {
+		return bad(c, "Asking your notes works once the app is on Cloudflare.");
+	}
+	const ids = (await similar(c.env, question, LOOSE)).slice(0, 14);
+	const sources = (await getMany(c.env, ids)).filter((s) => searchableText(s).length > 20);
+	if (!sources.length) {
+		return c.json({ answer: "Nothing in your notes covers this yet.", sources: [] });
+	}
+	const notes = sources
+		.map((s, i) => `[${i + 1}] ${s.parent_title ?? ""}\n${searchableText(s).slice(0, 2500)}`)
+		.join("\n\n");
+	return c.json({
+		answer: await answer(c.env, question.slice(0, 1000), notes),
+		sources: sources.map(shape),
+	});
+});
+
+/** YouTube shares a video's title without a key. Only ever called for youtube.com ids. */
+app.get("/youtube/:id", async (c) => {
+	const id = c.req.param("id");
+	if (!/^[\w-]{11}$/.test(id)) {
+		return bad(c, "That isn't a YouTube video.");
+	}
+	const res = await fetch(
+		`https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=${id}`,
+	).catch(() => null);
+	const info = res?.ok ? await res.json<{ title?: string; author_name?: string }>() : {};
+	return c.json({ title: info.title ?? "", author: info.author_name ?? "" });
+});
+
+app.notFound((c) => c.json({ error: "Not found." }, 404));
+
+export default { fetch: app.fetch } satisfies ExportedHandler<Bindings>;
