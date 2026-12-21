@@ -1,0 +1,41 @@
+# Margin
+
+A private library for interview prep: books with chapters and annotated PDFs, videos with timed notes, coding problems (first try, thinking, solution), pages about anything, and links between any of them.
+
+## Run it on your Mac
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. Local data lives in `.cloudflare/state`; deleting that folder deletes it. Search uses keywords locally. Search by meaning, handwriting reading and "Ask my notes" need Workers AI, so they turn on once deployed.
+
+It is live at https://interview-prep.ankit992827.workers.dev. To publish changes: `npx cf deploy --secrets-file .env.production.local`.
+
+## Put it on Cloudflare (once)
+
+1. `npx cf auth login`
+2. `npx cf d1 create --name interview-prep`, then paste the id it prints into `DATABASE_ID` in `cloudflare.config.ts`
+3. `npx cf r2 buckets create --name interview-prep-files`
+4. `npx cf vectorize create --name interview-prep-entries --index-config-dimensions 1024 --index-config-metric cosine`
+5. `npx cf d1 migrations apply <DATABASE_ID>`
+6. Put `APP_PASSCODE=<a long passphrase>` in a file git ignores, such as `.env.production.local`, and run `npx cf deploy --secrets-file .env.production.local`
+
+The deployed app refuses every request until `APP_PASSCODE` is set.
+
+## Face ID and Touch ID
+
+After signing in with the passcode, open Security and choose "Set up Face ID". The passcode stays as a backup.
+
+A passkey only works on the web address where it was made, so settle on the address (a `workers.dev` one or your own domain) before setting it up.
+
+To try the lock screen locally, put `APP_PASSCODE=anything` in `.env.locked` and run `npx cf dev --mode locked`.
+
+## Layout
+
+- `src/` API (Hono on a Worker), sign-in, AI
+- `web/` interface (React)
+- `migrations/` database schema
+
+`npm run check` and `npm test` check the code.
