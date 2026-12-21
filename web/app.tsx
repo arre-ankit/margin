@@ -6,6 +6,7 @@ import { chapterLines } from "./chapters.ts";
 import { EntryView, Peek } from "./entry.tsx";
 import { A, go, useUrl } from "./router.tsx";
 import { Trash } from "./trash.tsx";
+import { KINDS, WORDS } from "./words.ts";
 import { METHOD, openWithPasskey, passkeysWork, SecurityDialog } from "./security.tsx";
 import {
 	Composer,
@@ -19,32 +20,12 @@ import {
 
 type LockReason = { code: string; error: string; passkeys?: boolean };
 type Topic = { name: string; count: number };
-const SHELVES: Array<{ path: string; kind: Kind; label: string; empty: string }> = [
-	{
-		path: "/books",
-		kind: "book",
-		label: "Books",
-		empty: "Add the book you're reading, then its chapters and PDF.",
-	},
-	{
-		path: "/videos",
-		kind: "video",
-		label: "Videos",
-		empty: "Paste a YouTube link to take notes beside the video.",
-	},
-	{
-		path: "/problems",
-		kind: "problem",
-		label: "Problems",
-		empty: "Paste a LeetCode link to record your first try, your thinking and the solution.",
-	},
-	{
-		path: "/pages",
-		kind: "note",
-		label: "Pages",
-		empty: "A page can be about anything: an idea, a course, an article, a company.",
-	},
-];
+const SHELVES = (["note", "book", "video", "problem"] as const).map((kind) => ({
+	kind,
+	path: `/${KINDS[kind].many.toLowerCase()}`,
+	label: KINDS[kind].many,
+	empty: KINDS[kind].empty,
+}));
 
 export function App() {
 	const url = useUrl();
@@ -91,7 +72,8 @@ export function App() {
 	if (!ready) {
 		return null;
 	}
-	const path = url.pathname;
+	// Old links from when pages were called concepts.
+	const path = url.pathname === "/concepts" ? "/pages" : url.pathname;
 	const shelf = SHELVES.find((s) => s.path === path);
 	const id = /^\/e\/([\w-]+)$/.exec(path)?.[1];
 	const topic = path.startsWith("/t/") ? decodeURIComponent(path.slice(3)) : null;
@@ -103,7 +85,7 @@ export function App() {
 				</A>
 				<nav aria-label="Main">
 					<A href="/" aria-current={path === "/" || topic ? "page" : undefined}>
-						Everything
+						{WORDS.everything}
 					</A>
 					{SHELVES.map((s) => (
 						<A key={s.path} href={s.path} aria-current={shelf === s ? "page" : undefined}>
@@ -112,15 +94,15 @@ export function App() {
 					))}
 				</nav>
 				<A href="/trash" className="button" aria-current={path === "/trash" ? "page" : undefined}>
-					Trash
+					{WORDS.trash}
 				</A>
 				{hasLock && (
 					<button type="button" onClick={() => setSecurity(true)}>
-						Security
+						{WORDS.security}
 					</button>
 				)}
-				<button type="button" className="primary" onClick={() => setAdding(shelf?.kind ?? "book")}>
-					Add
+				<button type="button" className="primary" onClick={() => setAdding(shelf?.kind ?? "note")}>
+					{WORDS.new}
 				</button>
 			</header>
 			<div className={peek ? "stage with-peek" : "stage"}>
@@ -304,7 +286,7 @@ function Everything({ topic, ai, q }: { topic: string | null; ai: boolean; q: st
 				<input
 					type="search"
 					aria-label="Search"
-					placeholder={topic ? `Search ${topic}` : "Search everything"}
+					placeholder={topic ? `Search ${topic}` : WORDS.searchEverything}
 					value={text}
 					onChange={(e) => {
 						const value = e.target.value;
@@ -365,7 +347,7 @@ function Everything({ topic, ai, q }: { topic: string | null; ai: boolean; q: st
 				first={
 					q ? undefined : (
 						<div className="card new-note">
-							<Composer topic={topic} placeholder="Add a thought, or paste a link or picture" />
+							<Composer topic={topic} placeholder={WORDS.writeNote} />
 						</div>
 					)
 				}
@@ -380,7 +362,7 @@ function Everything({ topic, ai, q }: { topic: string | null; ai: boolean; q: st
 						).then((more) => setOlder([...older, ...more]))
 					}
 				>
-					Show older
+					{WORDS.showMore}
 				</button>
 			)}
 		</>
@@ -399,7 +381,7 @@ function Shelf({
 	onAdd: () => void;
 }) {
 	const { data, error } = useApi<Array<Entry>>(`/entries?kind=${kind}`);
-	const groups = Map.groupBy(data ?? [], (e) => e.topic ?? "No topic");
+	const groups = Map.groupBy(data ?? [], (e) => e.topic ?? WORDS.noTopic);
 	return (
 		<>
 			<h1>{label}</h1>
@@ -408,7 +390,7 @@ function Shelf({
 				<div className="empty">
 					<p>{empty}</p>
 					<button type="button" className="primary" onClick={onAdd}>
-						Add a {KIND_LABEL[kind].toLowerCase()}
+						{WORDS.new} {KIND_LABEL[kind].toLowerCase()}
 					</button>
 				</div>
 			)}
@@ -455,14 +437,10 @@ function AddDialog({
 			if (made) {
 				return made;
 			}
-			throw new Error(
-				kind === "video"
-					? "That isn't a YouTube link."
-					: "That isn't a LeetCode link. Type the problem's name instead.",
-			);
+			throw new Error(kind === "video" ? WORDS.notYouTube : WORDS.notLeetCode);
 		}
 		if (kind === "video") {
-			throw new Error("Paste the video's YouTube link.");
+			throw new Error(WORDS.notYouTube);
 		}
 		const author = value("author");
 		const cover = Number(value("cover"));
@@ -486,7 +464,11 @@ function AddDialog({
 		return book;
 	};
 	return (
-		<dialog ref={ref} onClose={onClose} aria-label="Add to your library">
+		<dialog
+			ref={ref}
+			onClose={onClose}
+			aria-label={`${WORDS.new} ${KIND_LABEL[kind].toLowerCase()}`}
+		>
 			<form
 				onSubmit={(e) => {
 					e.preventDefault();
@@ -503,7 +485,7 @@ function AddDialog({
 						.finally(() => setBusy(false));
 				}}
 			>
-				<div className="segmented" role="group" aria-label="What to add">
+				<div className="segmented" role="group" aria-label="What to create">
 					{SHELVES.map((s) => (
 						<button
 							key={s.kind}
@@ -520,21 +502,21 @@ function AddDialog({
 				) : (
 					<label>
 						{kind === "video"
-							? "YouTube link"
+							? WORDS.videoField
 							: kind === "problem"
-								? "LeetCode link or name"
-								: "Name"}
+								? WORDS.problemField
+								: WORDS.name}
 						<input name="main" required autoFocus key={kind} />
 					</label>
 				)}
 				<label>
-					Topic
+					{WORDS.topic}
 					<input
 						name="topic"
 						list="topics"
 						key={`t-${kind}`}
 						defaultValue={topic ?? (kind === "problem" ? "DSA" : "")}
-						placeholder="Pick one or type a new one"
+						placeholder="Optional. Pick one or type a new one"
 					/>
 				</label>
 				<datalist id="topics">
@@ -550,10 +532,10 @@ function AddDialog({
 				<div className="row">
 					<span className="grow" />
 					<button type="button" onClick={() => ref.current!.close()}>
-						Cancel
+						{WORDS.cancel}
 					</button>
 					<button type="submit" className="primary" disabled={busy}>
-						{busy ? "Adding…" : `Add ${KIND_LABEL[kind].toLowerCase()}`}
+						{busy ? WORDS.creating : WORDS.create}
 					</button>
 				</div>
 			</form>

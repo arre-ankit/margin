@@ -35,7 +35,7 @@ enum Action: String, CaseIterable, Codable, Identifiable {
 		case .text: "Save selected text"
 		case .shot: "Take a screenshot"
 		case .markup: "Screenshot and highlight"
-		case .note: "Write a note"
+		case .note: Words.addNote
 		case .page: "Change page"
 		}
 	}

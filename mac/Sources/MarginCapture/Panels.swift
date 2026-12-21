@@ -126,7 +126,7 @@ struct QuickPicker: View {
 						ForEach(Array(found.enumerated()), id: \.element.id) { i, e in
 							row(i, Kind.of(e.kind).symbol, e.name, store.origin(e).isEmpty ? [Kind.of(e.kind).one, e.topic].compactMap { $0 }.joined(separator: " · ") : store.origin(e))
 						}
-						if offersNew { row(found.count, "plus", "New page “\(name)”", "Start it now and add details later") }
+						if offersNew { row(found.count, "plus", "\(Words.new) \(Kind.page.one.lowercased()) “\(name)”", "Start it now and add details later") }
 						if found.isEmpty && !offersNew {
 							Text(canCreate ? "Type a name to start your first page." : "Nothing matches.").foregroundStyle(.secondary).padding(30)
 						}
@@ -188,8 +188,8 @@ struct NoteView: View {
 				.frame(width: 440, height: 150)
 			HStack {
 				Spacer()
-				Button("Cancel") { Panels.close() }.keyboardShortcut(.cancelAction)
-				Button("Save") {
+				Button(Words.cancel) { Panels.close() }.keyboardShortcut(.cancelAction)
+				Button(Words.save) {
 					Panels.close()
 					Task { await Store.shared.save(Capture(kind: .text, text: words, page: page)) }
 				}

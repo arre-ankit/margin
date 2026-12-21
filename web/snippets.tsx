@@ -16,14 +16,15 @@ import {
 import type { Entry, Kind, Meta } from "./api.ts";
 import { DrawPad, InkPreview, toPng } from "./ink.tsx";
 import { A } from "./router.tsx";
+import { KINDS, WORDS } from "./words.ts";
 
 export const KIND_LABEL: Record<Kind, string> = {
-	book: "Book",
-	chapter: "Chapter",
-	video: "Video",
-	problem: "Problem",
-	note: "Page",
-	snippet: "Note",
+	book: KINDS.book.one,
+	chapter: KINDS.chapter.one,
+	video: KINDS.video.one,
+	problem: KINDS.problem.one,
+	note: KINDS.note.one,
+	snippet: KINDS.snippet.one,
 };
 export const clock = (t: number) => {
 	const s = Math.floor(t);
@@ -45,9 +46,9 @@ export function nameOf(e: Entry): string {
 	}
 	const type = e.meta.type;
 	return type === "ink" || type === "drawing"
-		? "Drawing"
+		? WORDS.drawing
 		: type === "image"
-			? "Picture"
+			? WORDS.picture
 			: "Untitled";
 }
 export const originOf = (e: Entry) =>
@@ -124,7 +125,7 @@ export function Composer({
 	parentId = null,
 	topic = null,
 	meta,
-	placeholder = "Write, or paste a link or picture",
+	placeholder = WORDS.writeNote,
 	start = "text",
 	onAdded,
 }: {
@@ -183,7 +184,7 @@ export function Composer({
 				),
 			);
 		}
-		setError("Add a picture, or an .html or .svg file.");
+		setError("Add a picture. For an .html or .svg file, choose Artifact.");
 	};
 	const save = () => {
 		const value = text.trim();
@@ -303,13 +304,19 @@ export function Composer({
 						Text
 					</button>
 					<button type="button" aria-pressed={mode === "code"} onClick={() => setMode("code")}>
-						Code
+						{WORDS.code}
 					</button>
 					<button type="button" onClick={() => setMode("draw")}>
-						Draw
+						{WORDS.drawing}
 					</button>
-					<button type="button" onClick={() => picker.current!.click()}>
-						File
+					<button
+						type="button"
+						onClick={() => {
+							picker.current!.accept = "image/*";
+							picker.current!.click();
+						}}
+					>
+						{WORDS.picture}
 					</button>
 					<button
 						type="button"
@@ -319,6 +326,17 @@ export function Composer({
 						Artifact
 					</button>
 				</div>
+				{mode === "artifact" && (
+					<button
+						type="button"
+						onClick={() => {
+							picker.current!.accept = ".html,.svg";
+							picker.current!.click();
+						}}
+					>
+						Choose file
+					</button>
+				)}
 				{mode === "code" && (
 					<select
 						aria-label="Language"
@@ -340,7 +358,6 @@ export function Composer({
 			<input
 				ref={picker}
 				type="file"
-				accept="image/*,.html,.svg"
 				hidden
 				onChange={(e) => {
 					const file = e.target.files?.[0];
@@ -376,9 +393,9 @@ export function SnippetBody({ e }: { e: Entry }) {
 			</figure>
 		);
 	} else if (type === "drawing" || type === "ink") {
-		main = <InkPreview strokes={strokes ?? []} label={e.extra || "Handwriting"} />;
+		main = <InkPreview strokes={strokes ?? []} label={e.extra || WORDS.drawing} />;
 	} else if (type === "image" && media) {
-		main = <img src={media} alt={e.body || e.extra || "Picture"} loading="lazy" />;
+		main = <img src={media} alt={e.body || e.extra || WORDS.picture} loading="lazy" />;
 	} else if (type === "artifact" && html) {
 		main = (
 			<>
@@ -421,8 +438,8 @@ export function SnippetBody({ e }: { e: Entry }) {
 /** Two taps to delete, so nothing disappears by accident. */
 export function DeleteButton({
 	onDelete,
-	label = "Delete",
-	sureLabel = "Move to trash",
+	label = WORDS.delete,
+	sureLabel = WORDS.moveToTrash,
 }: {
 	onDelete: () => Promise<void>;
 	label?: string;
@@ -457,9 +474,9 @@ export function LinkPicker({ entry, onClose }: { entry: Entry; onClose: () => vo
 	);
 	const options = (found.data ?? []).filter((o) => o.id !== entry.id);
 	return (
-		<dialog ref={ref} onClose={onClose} aria-label="Link to something">
+		<dialog ref={ref} onClose={onClose} aria-label={WORDS.linkTo}>
 			<div className="row">
-				<h2 className="grow">Link to</h2>
+				<h2 className="grow">{WORDS.linkTo}</h2>
 				<button type="button" onClick={() => ref.current!.close()}>
 					Close
 				</button>
@@ -467,8 +484,8 @@ export function LinkPicker({ entry, onClose }: { entry: Entry; onClose: () => vo
 			<input
 				type="search"
 				autoFocus
-				placeholder="Search your library"
-				aria-label="Search your library"
+				placeholder={WORDS.searchLibrary}
+				aria-label={WORDS.searchLibrary}
 				value={q}
 				onChange={(e) => setQ(e.target.value)}
 			/>
@@ -581,7 +598,7 @@ export function SnippetCard({
 						autoFocus
 						aria-label="Your note"
 						className={type === "code" ? "mono" : ""}
-						placeholder="Add your own words"
+						placeholder={WORDS.ownWords}
 						rows={Math.min(16, Math.max(3, text.split("\n").length + 1))}
 						value={text}
 						onChange={(ev) => setText(ev.target.value)}
@@ -632,11 +649,11 @@ export function SnippetCard({
 								setEditing(true);
 							}}
 						>
-							{type === "quote" && !e.body ? "Add note" : "Edit"}
+							{type === "quote" && !e.body ? WORDS.addNote : WORDS.edit}
 						</button>
 					)}
 					<button type="button" onClick={() => setLinking(true)}>
-						{e.links ? `Linked ${e.links}` : "Link"}
+						{e.links ? `${WORDS.linked} ${e.links}` : WORDS.link}
 					</button>
 					<DeleteButton onDelete={() => remove(e.id).catch(fail)} />
 				</span>

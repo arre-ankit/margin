@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, changed, useApi } from "./api.ts";
 import type { Entry } from "./api.ts";
 import { DeleteButton, KIND_LABEL, nameOf } from "./snippets.tsx";
+import { WORDS } from "./words.ts";
 
 const DAY = 24 * 60 * 60_000;
 
@@ -13,7 +14,7 @@ export function Trash() {
 		api(path, method).then(changed, (e: Error) => setError(e.message));
 	return (
 		<>
-			<h1>Trash</h1>
+			<h1>{WORDS.trash}</h1>
 			{(error || loadError) && (
 				<p className="error" role="alert">
 					{error || loadError}
@@ -23,7 +24,7 @@ export function Trash() {
 				<p className="muted">
 					{data.entries.length
 						? `Things stay here for ${data.days} days, then they’re gone for good.`
-						: `Nothing in the trash. Anything you delete stays here for ${data.days} days.`}
+						: `${WORDS.trashEmpty}. Anything you delete stays here for ${data.days} days.`}
 				</p>
 			)}
 			<ul className="links trash">
@@ -45,11 +46,11 @@ export function Trash() {
 								</small>
 							</span>
 							<button type="button" onClick={() => void run(`/trash/${e.id}/restore`, "POST")}>
-								Restore
+								{WORDS.restore}
 							</button>
 							<DeleteButton
-								label="Delete now"
-								sureLabel="Delete for good"
+								label={WORDS.deleteNow}
+								sureLabel={WORDS.deleteForGood}
 								onDelete={() => run(`/trash/${e.id}`, "DELETE")}
 							/>
 						</li>

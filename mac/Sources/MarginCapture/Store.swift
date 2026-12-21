@@ -320,11 +320,11 @@ final class Store: ObservableObject {
 		if let why = report.refused.first {
 			Toast.show("Margin didn't accept something", why + " It's kept in the outbox folder.", bad: true)
 		} else if !report.missing.isEmpty {
-			Toast.show("That page was deleted", "Your capture is under Everything. Pick a new page.", bad: true)
+			Toast.show("That page was deleted", "Your note is under \(Words.everything). Pick a new page.", bad: true)
 		} else if announce, report.error != nil {
 			Toast.show("Saved on this Mac", "It'll sync when Margin is reachable.")
 		} else if announce, let last = report.sent.last(where: { $0.kind != .page }) {
-			Toast.show("Saved to \(last.page?.title ?? "Everything")", last.kind == .image ? "Screenshot" : last.text)
+			Toast.show("Saved to \(last.page?.title ?? Words.everything)", last.kind == .image ? Words.picture : last.text)
 		}
 	}
 

@@ -212,7 +212,7 @@ app.get("/entries/:id", async (c) => {
 	const id = c.req.param("id");
 	const entry = await getEntry(c.env, id);
 	if (!entry) {
-		return bad(c, "This entry no longer exists.", 404);
+		return bad(c, "This no longer exists.", 404);
 	}
 	const [trail, children, linked] = await Promise.all([
 		ancestors(c.env, id),
@@ -256,12 +256,12 @@ app.post("/entries", async (c) => {
 	const input = await c.req.json<EntryInput>();
 	const kind = String(input.kind);
 	if (!KINDS.has(kind)) {
-		return bad(c, "Unknown kind of entry.");
+		return bad(c, "Unknown kind of page.");
 	}
 	const parentId = typeof input.parent_id === "string" ? input.parent_id : null;
 	const parent = parentId ? await getEntry(c.env, parentId) : null;
 	if (parentId && !parent) {
-		return bad(c, "The entry this belongs to no longer exists.", 404);
+		return bad(c, "The page this belongs to no longer exists.", 404);
 	}
 	if (kind === "chapter" && parent?.kind !== "book") {
 		return bad(c, "Chapters belong to a book.");
@@ -269,7 +269,7 @@ app.post("/entries", async (c) => {
 	const meta = JSON.stringify(input.meta ?? {});
 	const body = typeof input.body === "string" ? input.body : "";
 	if (meta.length + body.length > MAX_META) {
-		return bad(c, "That's too large for one entry. Split it, or attach it as a file.", 413);
+		return bad(c, "That's too large for one note. Split it, or attach it as a file.", 413);
 	}
 	const topic = parent ? parent.topic : cleanTopic(input.topic);
 	await topicSaved(c.env, topic);
@@ -310,7 +310,7 @@ app.patch("/entries/:id", async (c) => {
 	const id = c.req.param("id");
 	const entry = await getEntry(c.env, id);
 	if (!entry) {
-		return bad(c, "This entry no longer exists.", 404);
+		return bad(c, "This no longer exists.", 404);
 	}
 	const input = await c.req.json<EntryInput>();
 	const title = typeof input.title === "string" ? input.title.trim().slice(0, 300) : entry.title;
@@ -319,7 +319,7 @@ app.patch("/entries/:id", async (c) => {
 		? JSON.stringify({ ...(JSON.parse(entry.meta) as object), ...input.meta })
 		: entry.meta;
 	if (meta.length + body.length > MAX_META) {
-		return bad(c, "That's too large for one entry. Split it, or attach it as a file.", 413);
+		return bad(c, "That's too large for one note. Split it, or attach it as a file.", 413);
 	}
 	await c.env.DB.prepare(
 		"UPDATE entries SET title = ?, body = ?, meta = ?, updated_at = ? WHERE id = ?",
@@ -379,7 +379,7 @@ app.put("/entries/:id/files/:role", async (c) => {
 	}
 	const entry = await getEntry(c.env, id);
 	if (!entry) {
-		return bad(c, "This entry no longer exists.", 404);
+		return bad(c, "This no longer exists.", 404);
 	}
 	const old = await c.env.DB.prepare("SELECT id FROM files WHERE entry_id = ? AND role = ?")
 		.bind(id, role)
@@ -469,7 +469,7 @@ app.get("/entries/:id/related", async (c) => {
 	const id = c.req.param("id");
 	const entry = await getEntry(c.env, id);
 	if (!entry) {
-		return bad(c, "This entry no longer exists.", 404);
+		return bad(c, "This no longer exists.", 404);
 	}
 	const [trail, below, own] = await Promise.all([
 		ancestors(c.env, id),

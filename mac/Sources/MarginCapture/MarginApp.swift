@@ -12,7 +12,7 @@ struct MarginApp: App {
 			.defaultSize(width: 1220, height: 800)
 			.commands {
 				CommandGroup(replacing: .newItem) {
-					Button("New Page…") { store.creating = .page }.keyboardShortcut("n")
+					Button("\(Words.new) \(Kind.page.one.lowercased())…") { store.creating = .page }.keyboardShortcut("n")
 				}
 				CommandGroup(replacing: .appSettings) {
 					Button("Settings…") { store.go(.settings) }.keyboardShortcut(",")
@@ -25,13 +25,13 @@ struct MarginApp: App {
 					.keyboardShortcut("f")
 				}
 				CommandGroup(before: .sidebar) {
-					Button("Everything") { store.go(.everything) }.keyboardShortcut("1")
+					Button(Words.everything) { store.go(.everything) }.keyboardShortcut("1")
 					ForEach(Array(Kind.all.enumerated()), id: \.element) { i, kind in
 						Button(kind.many) { store.go(.kind(kind.id)) }
 							.keyboardShortcut(KeyEquivalent(Character("\(i + 2)")))
 					}
 					Divider()
-					Button("Sync Now") { Task { await store.sync() } }.keyboardShortcut("r")
+					Button("Sync now") { Task { await store.sync() } }.keyboardShortcut("r")
 					Divider()
 				}
 				CommandMenu("Capture") {
@@ -39,7 +39,7 @@ struct MarginApp: App {
 						Button("\(action.title)   \(store.shortcuts[action]?.label ?? "")") { Actions.run(action) }
 					}
 					Divider()
-					Button("Stop Capturing") { store.stopCapturing() }.disabled(store.page == nil)
+					Button("Stop capturing") { store.stopCapturing() }.disabled(store.page == nil)
 				}
 			}
 	}
@@ -87,8 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		menu.addItem(.separator())
 		menu.addItem(.sectionHeader(title: store.page == nil ? "Not capturing" : "Capturing to"))
 		for page in store.recent where !Lock.shared.locked { add(page.title, #selector(switchPage(_:)), page, on: page.id == store.page?.id) }
-		if store.page != nil { add("Stop Capturing", #selector(stop)) }
-		add("Save What I Copy", #selector(toggleCopies), on: store.copies)
+		if store.page != nil { add("Stop capturing", #selector(stop)) }
+		add("Save what I copy", #selector(toggleCopies), on: store.copies)
 		menu.addItem(.separator())
 		for action in Action.allCases {
 			add("\(action.title)   \(store.shortcuts[action]?.label ?? "")", #selector(pick(_:)), action)

@@ -13,10 +13,10 @@ import {
 } from "./api.ts";
 import type { Anchor, Entry, EntryPage } from "./api.ts";
 import { A, go } from "./router.tsx";
+import { STAGES, WORDS } from "./words.ts";
 import {
 	Composer,
 	DeleteButton,
-	KIND_LABEL,
 	LinkPicker,
 	LinkText,
 	nameOf,
@@ -27,33 +27,6 @@ import {
 
 // The PDF engine is large, so it only loads when a PDF is opened.
 const PdfReader = lazy(() => import("./pdf.tsx").then((m) => ({ default: m.PdfReader })));
-
-const STAGES = [
-	{
-		id: "first",
-		label: "First try",
-		hint: "What did you write before looking anything up?",
-		mode: "code",
-	},
-	{
-		id: "thinking",
-		label: "How I thought",
-		hint: "Where did you start, what did you rule out, and why?",
-		mode: "text",
-	},
-	{
-		id: "solution",
-		label: "Solution",
-		hint: "The version you'd write in an interview",
-		mode: "code",
-	},
-	{
-		id: "notes",
-		label: "Notes",
-		hint: "The pattern, the complexity, what to remember",
-		mode: "text",
-	},
-] as const;
 
 export function EntryView({
 	id,
@@ -185,7 +158,7 @@ export function EntryView({
 							{snippets.filter((s) => (s.meta.stage ?? "notes") === stage.id).map(card)}
 							<Composer
 								parentId={id}
-								start={stage.mode}
+								start={stage.code ? "code" : "text"}
 								placeholder={stage.hint}
 								meta={() => ({ stage: stage.id })}
 							/>
@@ -196,11 +169,7 @@ export function EntryView({
 						{entry.kind === "book" && <h2>Notes on the whole book</h2>}
 						<Composer
 							parentId={id}
-							placeholder={
-								entry.kind === "video"
-									? "Write a note. It keeps the moment you're at."
-									: "Write, or paste a link or picture"
-							}
+							placeholder={entry.kind === "video" ? WORDS.writeNote : WORDS.writeNote}
 							meta={() => (entry.kind === "video" ? { t: Math.floor(now.current()) } : {})}
 						/>
 						<div className="stack">
@@ -255,12 +224,12 @@ function Heading({ entry, trail }: { entry: Entry; trail: Array<Entry> }) {
 					}}
 				>
 					<label>
-						Title
+						{WORDS.name}
 						<input name="title" defaultValue={entry.title} required autoFocus />
 					</label>
 					{top && (
 						<label>
-							Topic
+							{WORDS.topic}
 							<input name="topic" list="edit-topics" defaultValue={entry.topic ?? ""} />
 							<datalist id="edit-topics">
 								{topics.data?.map((t) => (
@@ -278,7 +247,7 @@ function Heading({ entry, trail }: { entry: Entry; trail: Array<Entry> }) {
 					{error && <p className="error">{error}</p>}
 					<div className="row">
 						<DeleteButton
-							label={`Delete ${KIND_LABEL[entry.kind].toLowerCase()}`}
+							label={WORDS.delete}
 							onDelete={() =>
 								remove(entry.id).then(
 									() => go(entry.parent_id ? `/e/${entry.parent_id}` : "/", true),
@@ -306,7 +275,7 @@ function Heading({ entry, trail }: { entry: Entry; trail: Array<Entry> }) {
 							</a>
 						)}
 						<button type="button" onClick={() => setEditing(true)}>
-							Edit
+							{WORDS.edit}
 						</button>
 					</div>
 				</>
@@ -484,7 +453,7 @@ function Chapters({
 				<input
 					className="grow"
 					aria-label="New chapter"
-					placeholder="Add a chapter"
+					placeholder={WORDS.addChapter}
 					value={title}
 					onChange={(e) => setTitle(e.target.value)}
 				/>
@@ -529,9 +498,9 @@ function Connections({
 	return (
 		<section className="connections">
 			<div className="row">
-				<h2 className="grow">Linked</h2>
+				<h2 className="grow">{WORDS.linked}</h2>
 				<button type="button" onClick={() => setPicking(true)}>
-					Link something
+					{WORDS.linkSomething}
 				</button>
 			</div>
 			<ul className="links">
@@ -539,21 +508,21 @@ function Connections({
 					row(
 						e,
 						<button type="button" onClick={() => void unlink(e.via ?? entry.id, e.id).catch(fail)}>
-							Unlink
+							{WORDS.unlink}
 						</button>,
 					),
 				)}
 			</ul>
-			{links.length === 0 && <p className="muted">Nothing linked yet.</p>}
+			{links.length === 0 && <p className="muted">{WORDS.nothingLinked}</p>}
 			{related.data && related.data.length > 0 && (
 				<>
-					<h3>Already in your library</h3>
+					<h3>{WORDS.related}</h3>
 					<ul className="links related">
 						{related.data.map((e) =>
 							row(
 								e,
 								<button type="button" onClick={() => void link(entry.id, e.id).catch(fail)}>
-									Link
+									{WORDS.link}
 								</button>,
 							),
 						)}
@@ -609,7 +578,7 @@ export function Peek({ id, onClose }: { id: string; onClose: () => void }) {
 						))}
 					</div>
 					{!data.snippets.length && data.entry.kind !== "snippet" && (
-						<p className="muted">No notes here yet.</p>
+						<p className="muted">No notes yet.</p>
 					)}
 				</>
 			)}

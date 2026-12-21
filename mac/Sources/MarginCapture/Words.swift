@@ -1,0 +1,67 @@
+// Made from shared/words.json by `npm run words`. Change the words there, not here.
+enum Words {
+	static let kinds: [String: (one: String, many: String, empty: String)] = [
+		"note": ("Page", "Pages", "A page can be about anything: an idea, a course, an article, a company."),
+		"book": ("Book", "Books", "Search for a book to fill in its author and chapters."),
+		"video": ("Video", "Videos", "Paste a YouTube link to keep notes on it."),
+		"problem": ("Problem", "Problems", "Keep your first try, your thinking and the solution together."),
+		"chapter": ("Chapter", "Chapters", ""),
+		"snippet": ("Note", "Notes", ""),
+	]
+	static let stages: [(id: String, label: String, hint: String, code: Bool)] = [
+		("first", "First try", "What did you write before looking anything up?", true),
+		("thinking", "How I thought", "Where did you start, what did you rule out, and why?", false),
+		("solution", "Solution", "The version you'd write in an interview", true),
+		("notes", "Notes", "The pattern, the complexity, what to remember", false),
+	]
+	static let `everything` = "Everything"
+	static let `trash` = "Trash"
+	static let `security` = "Security"
+	static let `new` = "New"
+	static let `create` = "Create"
+	static let `creating` = "Creating…"
+	static let `save` = "Save"
+	static let `cancel` = "Cancel"
+	static let `edit` = "Edit"
+	static let `name` = "Name"
+	static let `author` = "Author"
+	static let `topic` = "Topic"
+	static let `noTopic` = "No topic"
+	static let `videoField` = "YouTube link"
+	static let `problemField` = "LeetCode link or name"
+	static let `notYouTube` = "Paste the video's YouTube link."
+	static let `notLeetCode` = "That isn't a LeetCode link. Type the problem's name instead."
+	static let `chaptersField` = "Chapters, one per line"
+	static let `addChapter` = "Add a chapter"
+	static let `searching` = "Searching…"
+	static let `noBook` = "No match. You can still type the details yourself."
+	static let `findingChapters` = "Looking for the chapters…"
+	static let `noChapters` = "No free chapter list for this one. Paste the contents page here, one chapter per line."
+	static let `searchEverything` = "Search everything"
+	static let `searchLibrary` = "Search your library"
+	static let `showMore` = "Show more"
+	static let `writeNote` = "Write a note, or paste a link"
+	static let `addNote` = "Add a note"
+	static let `ownWords` = "Add your own words"
+	static let `code` = "Code"
+	static let `picture` = "Picture"
+	static let `screenshot` = "Screenshot"
+	static let `drawing` = "Drawing"
+	static let `highlight` = "Highlight"
+	static let `pen` = "Pen"
+	static let `undo` = "Undo"
+	static let `openOriginal` = "Open original"
+	static let `linked` = "Linked"
+	static let `linkSomething` = "Link something"
+	static let `linkTo` = "Link to…"
+	static let `link` = "Link"
+	static let `unlink` = "Unlink"
+	static let `nothingLinked` = "Nothing linked yet."
+	static let `related` = "Already in your library"
+	static let `delete` = "Delete"
+	static let `moveToTrash` = "Move to trash"
+	static let `restore` = "Restore"
+	static let `deleteNow` = "Delete now"
+	static let `deleteForGood` = "Delete for good"
+	static let `trashEmpty` = "Nothing in the trash"
+}

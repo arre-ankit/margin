@@ -19,7 +19,7 @@ struct MainView: View {
 			List(selection: place) {
 				if Store.isLocal { Label("Local copy", systemImage: "hammer").font(.callout.weight(.semibold)).selectionDisabled() }
 				Section("Library") {
-					Label("Everything", systemImage: "square.grid.2x2").tag(Route.everything)
+					Label(Words.everything, systemImage: "square.grid.2x2").tag(Route.everything)
 					ForEach(Kind.all) { kind in
 						Label(kind.many, systemImage: kind.symbol).badge(store.pages(kind.id).count).tag(Route.kind(kind.id))
 					}
@@ -28,7 +28,7 @@ struct MainView: View {
 					ForEach(store.topics, id: \.self) { Label($0, systemImage: "number").tag(Route.topic($0)) }
 				}
 				Section {
-					Label("Trash", systemImage: "trash").tag(Route.trash)
+					Label(Words.trash, systemImage: "trash").tag(Route.trash)
 					Label("Settings", systemImage: "gearshape").tag(Route.settings)
 				}
 			}
@@ -38,7 +38,7 @@ struct MainView: View {
 			NavigationStack(path: $store.path) {
 				Group {
 					switch store.route {
-					case .everything: HomeView(title: "Everything", topic: nil)
+					case .everything: HomeView(title: Words.everything, topic: nil)
 					case .topic(let name): HomeView(title: name, topic: name).id(name)
 					case .kind(let id): ShelfView(kind: Kind.of(id)).id(id)
 					case .trash: TrashView()
@@ -108,10 +108,10 @@ struct MainToolbar: ViewModifier {
 			ToolbarItem(placement: .primaryAction) {
 				Menu {
 					ForEach(Kind.all) { kind in
-						Button("New \(kind.one)", systemImage: kind.symbol) { store.creating = kind }
+						Button("\(Words.new) \(kind.one.lowercased())", systemImage: kind.symbol) { store.creating = kind }
 					}
 				} label: {
-					Label("New", systemImage: "plus")
+					Label(Words.new, systemImage: "plus")
 				} primaryAction: {
 					if case .kind(let id) = store.route, store.path.isEmpty { store.creating = Kind.of(id) } else { store.creating = .page }
 				}
@@ -158,10 +158,10 @@ struct NewPageSheet: View {
 
 	private var label: String {
 		switch kind {
-		case .video: "YouTube link"
-		case .problem: "LeetCode link or name"
-		case .book: "Title. Start typing to search"
-		default: "Name"
+		case .video: Words.videoField
+		case .problem: Words.problemField
+		case .book: "\(Words.name). Start typing to search"
+		default: Words.name
 		}
 	}
 	/// Only looks things up. Everything it fills in can still be changed.
@@ -194,8 +194,8 @@ struct NewPageSheet: View {
 			}
 			.frame(height: 190)
 		}
-		TextField("Author", text: $author)
-		Text("Chapters, one per line").font(.callout)
+		TextField(Words.author, text: $author)
+		Text(Words.chaptersField).font(.callout)
 		TextEditor(text: $chapters).font(.system(size: 13)).frame(height: 130)
 			.scrollContentBackground(.hidden).padding(6).background(Look.sunk, in: RoundedRectangle(cornerRadius: 8))
 		if !status.isEmpty {
@@ -211,12 +211,12 @@ struct NewPageSheet: View {
 		picked = nil
 		// Wait for a pause in the typing. Another key press cancels this and starts over.
 		guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
-		status = "Searching…"
+		status = Words.searching
 		do {
 			let books = try await store.api.books(text)
 			guard !Task.isCancelled else { return }
 			found = books
-			status = books.isEmpty ? "No match. You can still type the details yourself." : ""
+			status = books.isEmpty ? Words.noBook : ""
 		} catch {
 			if !Task.isCancelled { status = "Can't search right now. You can still type the details yourself." }
 		}
@@ -227,7 +227,7 @@ struct NewPageSheet: View {
 		author = book.author
 		found = []
 		chapters = ""
-		status = "Looking for the chapters…"
+		status = Words.findingChapters
 		Task {
 			let result = try? await store.api.chapters(of: book)
 			guard picked == book else { return }
@@ -236,12 +236,12 @@ struct NewPageSheet: View {
 			status =
 				result?.source.map {
 					"Found \(result?.chapters.count ?? 0) chapters in \($0 == "Open Library" ? $0 : "the \($0)"). Check them against your edition."
-				} ?? "No free chapter list for this one. Paste the contents page here, one chapter per line."
+				} ?? Words.noChapters
 		}
 	}
 	var body: some View {
 		VStack(alignment: .leading, spacing: 18) {
-			Text("New \(kind.one.lowercased())").font(Look.book(24))
+			Text("\(Words.new) \(kind.one.lowercased())").font(Look.book(24))
 			Picker("Kind", selection: $kind) {
 				ForEach(Kind.all) { Label($0.one, systemImage: $0.symbol).tag($0) }
 			}
@@ -249,18 +249,15 @@ struct NewPageSheet: View {
 			VStack(alignment: .leading, spacing: 12) {
 				TextField(label, text: $name).focused($typing).font(.system(size: 16)).onSubmit(create)
 				if kind == .book { bookFields }
-				HStack {
-					TextField("Topic", text: $topic, prompt: Text("Topic (optional)"))
-					Menu("Topics") { ForEach(store.topics, id: \.self) { t in Button(t) { topic = t } } }.fixedSize()
-				}
+				TopicField(topic: $topic)
 			}
 			.textFieldStyle(.roundedBorder).controlSize(.large)
 			Toggle("Save everything I capture here", isOn: $captureHere)
 			if !error.isEmpty { Text(error).foregroundStyle(.red) }
 			HStack {
 				Spacer()
-				Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-				Button(busy ? "Creating…" : "Create", action: create).keyboardShortcut(.defaultAction)
+				Button(Words.cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+				Button(busy ? Words.creating : Words.create, action: create).keyboardShortcut(.defaultAction)
 					.disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
 			}
 		}
@@ -277,14 +274,14 @@ struct NewPageSheet: View {
 		let text = name.trimmingCharacters(in: .whitespaces)
 		guard !busy, !text.isEmpty else { return }
 		if kind == .video && Paste.youtube(text) == nil {
-			error = "Paste the video's YouTube link."
+			error = Words.notYouTube
 			return
 		}
 		let url = Paste.link(text)?.absoluteString
 		let title: String
 		if kind == .problem, url != nil {
 			guard let found = Paste.leetcode(text) else {
-				error = "That isn't a LeetCode link. Type the problem's name instead."
+				error = Words.notLeetCode
 				return
 			}
 			title = found

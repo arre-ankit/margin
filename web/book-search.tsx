@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api.ts";
+import { WORDS } from "./words.ts";
 
 type Book = {
 	key: string;
@@ -30,12 +31,12 @@ export function BookFields() {
 			return;
 		}
 		const timer = setTimeout(() => {
-			setStatus("Searching…");
+			setStatus(WORDS.searching);
 			api<Book[]>(`/books?q=${encodeURIComponent(q)}`).then(
 				(books) => {
 					if (turn === latest.current) {
 						setFound(books);
-						setStatus(books.length ? "" : "No match. You can still type the details yourself.");
+						setStatus(books.length ? "" : WORDS.noBook);
 					}
 				},
 				(e: Error) => turn === latest.current && setStatus(e.message),
@@ -52,7 +53,7 @@ export function BookFields() {
 		setFound([]);
 		setStatus("");
 		setChapters("");
-		setNote("Looking for the chapters…");
+		setNote(WORDS.findingChapters);
 		const query = new URLSearchParams({ title: book.title, author: book.author });
 		api<{ chapters: string[]; source: string | null }>(`/books/${book.key}/chapters?${query}`)
 			.then((r) => {
@@ -64,7 +65,7 @@ export function BookFields() {
 				setNote(
 					r.source
 						? `Found ${r.chapters.length} chapters in ${r.source === "Open Library" ? r.source : `the ${r.source}`}. Check them against your edition.`
-						: "No free chapter list for this one. Paste the contents page here, one chapter per line.",
+						: WORDS.noChapters,
 				);
 			})
 			.catch((e: Error) => setNote(e.message));
@@ -73,7 +74,7 @@ export function BookFields() {
 	return (
 		<>
 			<label>
-				Title
+				{WORDS.name}
 				<input
 					name="main"
 					required
@@ -115,12 +116,12 @@ export function BookFields() {
 				</ul>
 			)}
 			<label>
-				Author
+				{WORDS.author}
 				<input name="author" value={author} onChange={(e) => setAuthor(e.target.value)} />
 			</label>
 			<input type="hidden" name="cover" value={cover ?? ""} />
 			<label>
-				Chapters, one per line
+				{WORDS.chaptersField}
 				<textarea
 					name="chapters"
 					rows={4}

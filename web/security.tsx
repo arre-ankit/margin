@@ -10,6 +10,7 @@ import type {
 import { useEffect, useRef, useState } from "react";
 import { api, changed, useApi } from "./api.ts";
 import { DeleteButton } from "./snippets.tsx";
+import { WORDS } from "./words.ts";
 
 type Passkey = { id: string; name: string; created_at: number; used_at: number | null };
 
@@ -69,9 +70,9 @@ export function SecurityDialog({ onClose }: { onClose: () => void }) {
 	};
 	const day = (t: number) => new Date(t).toLocaleDateString(undefined, { dateStyle: "medium" });
 	return (
-		<dialog ref={ref} onClose={onClose} aria-label="Security">
+		<dialog ref={ref} onClose={onClose} aria-label={WORDS.security}>
 			<div className="row">
-				<h2 className="grow">Security</h2>
+				<h2 className="grow">{WORDS.security}</h2>
 				<button type="button" onClick={() => ref.current!.close()}>
 					Close
 				</button>

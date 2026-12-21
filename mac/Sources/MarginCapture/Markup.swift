@@ -4,7 +4,14 @@ import SwiftUI
 
 /// One mark on a screenshot, in fractions of the picture so it can be drawn at any size.
 struct Mark {
-	enum Tool: String, CaseIterable { case highlight = "Highlight", pen = "Pen", box = "Box" }
+	enum Tool: String, CaseIterable { case highlight, pen, box
+		var label: String {
+			switch self {
+			case .highlight: Words.highlight
+			case .pen: Words.pen
+			case .box: "Box"
+			}
+		} }
 	var tool: Tool
 	var points: [CGPoint]
 
@@ -78,10 +85,10 @@ struct MarkupView: View {
 		VStack(alignment: .leading, spacing: 12) {
 			HStack {
 				Picker("Tool", selection: $tool) {
-					ForEach(Mark.Tool.allCases, id: \.self) { Text($0.rawValue) }
+					ForEach(Mark.Tool.allCases, id: \.self) { Text($0.label) }
 				}
 				.pickerStyle(.segmented).labelsHidden().fixedSize()
-				Button("Undo") { _ = marks.popLast() }.keyboardShortcut("z").disabled(marks.isEmpty)
+				Button(Words.undo) { _ = marks.popLast() }.keyboardShortcut("z").disabled(marks.isEmpty)
 				Spacer()
 			}
 			Image(nsImage: image).resizable().frame(width: size.width, height: size.height)
@@ -101,12 +108,12 @@ struct MarkupView: View {
 						}
 				)
 				.frame(maxWidth: .infinity)
-			TextField("Add a note", text: $caption).textFieldStyle(.roundedBorder)
+			TextField(Words.addNote, text: $caption).textFieldStyle(.roundedBorder)
 			HStack {
 				Text("For \(page.title)").foregroundStyle(.secondary)
 				Spacer()
-				Button("Discard") { Panels.close() }.keyboardShortcut(.cancelAction)
-				Button("Save") {
+				Button(Words.cancel) { Panels.close() }.keyboardShortcut(.cancelAction)
+				Button(Words.save) {
 					let capture = Capture(kind: .image, text: caption, page: page, source: source)
 					let picture = Mark.flatten(marks, onto: png) ?? png
 					Panels.close()

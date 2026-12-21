@@ -1,0 +1,104 @@
+{
+	"kinds": {
+		"note": {
+			"one": "Page",
+			"many": "Pages",
+			"empty": "A page can be about anything: an idea, a course, an article, a company."
+		},
+		"book": {
+			"one": "Book",
+			"many": "Books",
+			"empty": "Search for a book to fill in its author and chapters."
+		},
+		"video": {
+			"one": "Video",
+			"many": "Videos",
+			"empty": "Paste a YouTube link to keep notes on it."
+		},
+		"problem": {
+			"one": "Problem",
+			"many": "Problems",
+			"empty": "Keep your first try, your thinking and the solution together."
+		},
+		"chapter": { "one": "Chapter", "many": "Chapters", "empty": "" },
+		"snippet": { "one": "Note", "many": "Notes", "empty": "" }
+	},
+	"stages": [
+		{
+			"id": "first",
+			"label": "First try",
+			"hint": "What did you write before looking anything up?",
+			"code": true
+		},
+		{
+			"id": "thinking",
+			"label": "How I thought",
+			"hint": "Where did you start, what did you rule out, and why?",
+			"code": false
+		},
+		{
+			"id": "solution",
+			"label": "Solution",
+			"hint": "The version you'd write in an interview",
+			"code": true
+		},
+		{
+			"id": "notes",
+			"label": "Notes",
+			"hint": "The pattern, the complexity, what to remember",
+			"code": false
+		}
+	],
+	"words": {
+		"everything": "Everything",
+		"trash": "Trash",
+		"security": "Security",
+		"new": "New",
+		"create": "Create",
+		"creating": "Creating…",
+		"save": "Save",
+		"cancel": "Cancel",
+		"edit": "Edit",
+		"name": "Name",
+		"author": "Author",
+		"topic": "Topic",
+		"noTopic": "No topic",
+		"videoField": "YouTube link",
+		"problemField": "LeetCode link or name",
+		"notYouTube": "Paste the video's YouTube link.",
+		"notLeetCode": "That isn't a LeetCode link. Type the problem's name instead.",
+		"chaptersField": "Chapters, one per line",
+		"addChapter": "Add a chapter",
+		"searching": "Searching…",
+		"noBook": "No match. You can still type the details yourself.",
+		"findingChapters": "Looking for the chapters…",
+		"noChapters": "No free chapter list for this one. Paste the contents page here, one chapter per line.",
+		"searchEverything": "Search everything",
+		"searchLibrary": "Search your library",
+		"showMore": "Show more",
+		"writeNote": "Write a note, or paste a link",
+		"addNote": "Add a note",
+		"ownWords": "Add your own words",
+		"code": "Code",
+		"picture": "Picture",
+		"screenshot": "Screenshot",
+		"drawing": "Drawing",
+		"highlight": "Highlight",
+		"pen": "Pen",
+		"undo": "Undo",
+		"openOriginal": "Open original",
+		"linked": "Linked",
+		"linkSomething": "Link something",
+		"linkTo": "Link to…",
+		"link": "Link",
+		"unlink": "Unlink",
+		"nothingLinked": "Nothing linked yet.",
+		"related": "Already in your library",
+		"delete": "Delete",
+		"moveToTrash": "Move to trash",
+		"restore": "Restore",
+		"deleteNow": "Delete now",
+		"deleteForGood": "Delete for good",
+		"trashEmpty": "Nothing in the trash"
+	}
+}

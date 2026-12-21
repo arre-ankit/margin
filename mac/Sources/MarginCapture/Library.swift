@@ -46,19 +46,19 @@ struct HomeView: View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: 24) {
 				VStack(spacing: 10) {
-					TextField("Search", text: $text, prompt: Text(topic.map { "Search \($0)" } ?? "Search everything"))
+					TextField("Search", text: $text, prompt: Text(topic.map { "Search \($0)" } ?? Words.searchEverything))
 						.textFieldStyle(.plain).font(Look.book(32, .regular)).focused($searching)
 						.onExitCommand { text = "" }
 					Rectangle().fill(searching ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary)).frame(height: 1)
 				}
 				Masonry {
-					if text.isEmpty { Composer(parent: nil, topic: topic, prompt: "Add a thought, or paste a link").card() }
+					if text.isEmpty { Composer(parent: nil, topic: topic, prompt: Words.writeNote).card() }
 					ForEach(all.prefix(limit)) { e in
 						if e.isSnippet { SnippetCard(e: e, showsOrigin: true) } else { EntryTile(e: e) }
 					}
 				}
 				if all.isEmpty && !text.isEmpty { Text("Nothing matches “\(text)”.").foregroundStyle(.secondary) }
-				if all.count > limit { Button("Show more") { limit += 80 }.frame(maxWidth: .infinity) }
+				if all.count > limit { Button(Words.showMore) { limit += 80 }.frame(maxWidth: .infinity) }
 			}
 			.padding(.horizontal, 28).padding(.vertical, 20)
 		}
@@ -73,11 +73,11 @@ struct ShelfView: View {
 	@ObservedObject private var store = Store.shared
 	var body: some View {
 		let all = store.pages(kind.id)
-		let groups = Dictionary(grouping: all) { $0.topic ?? "No topic" }
+		let groups = Dictionary(grouping: all) { $0.topic ?? Words.noTopic }
 		ScrollView {
 			VStack(alignment: .leading, spacing: 28) {
 				Text(kind.many).font(Look.book(32))
-				ForEach(groups.keys.sorted { ($0 == "No topic" ? 1 : 0, $0) < ($1 == "No topic" ? 1 : 0, $1) }, id: \.self) { topic in
+				ForEach(groups.keys.sorted { ($0 == Words.noTopic ? 1 : 0, $0) < ($1 == Words.noTopic ? 1 : 0, $1) }, id: \.self) { topic in
 					VStack(alignment: .leading, spacing: 10) {
 						Text(topic).font(.headline)
 						LazyVGrid(columns: [GridItem(.adaptive(minimum: kind == .book ? 170 : 240), spacing: 14, alignment: .top)], alignment: .leading, spacing: 14) {
@@ -95,21 +95,13 @@ struct ShelfView: View {
 				ContentUnavailableView {
 					Label("No \(kind.many.lowercased()) yet", systemImage: kind.symbol)
 				} description: {
-					Text(hint)
+					Text(kind.empty)
 				} actions: {
-					Button("New \(kind.one.lowercased())") { store.creating = kind }.buttonStyle(MarkerButton())
+					Button("\(Words.new) \(kind.one.lowercased())") { store.creating = kind }.buttonStyle(MarkerButton())
 				}
 			}
 		}
 		.navigationTitle(kind.many)
-	}
-	private var hint: String {
-		switch kind {
-		case .book: "Add a book, then its chapters."
-		case .video: "Paste a YouTube link to keep notes on it."
-		case .problem: "Keep your first try, your thinking and the solution together."
-		default: "A page can be about anything: an idea, a course, an article, a company."
-		}
 	}
 }
 
@@ -124,10 +116,10 @@ struct Picture: View {
 				Image(nsImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
 			} else {
 				Rectangle().fill(Look.sunk).frame(height: 120)
-					.overlay { if failed { Text("Picture not downloaded yet").font(.caption).foregroundStyle(.secondary) } }
+					.overlay { if failed { Text("\(Words.picture) not downloaded yet").font(.caption).foregroundStyle(.secondary) } }
 			}
 		}
-		.accessibilityLabel(e.body.isEmpty ? (e.extra.isEmpty ? "Picture" : e.extra) : e.body)
+		.accessibilityLabel(e.body.isEmpty ? (e.extra.isEmpty ? Words.picture : e.extra) : e.body)
 		.task(id: e.files) {
 			image = await Pictures.load(e)
 			failed = image == nil
@@ -184,8 +176,8 @@ struct EntryTile: View {
 		}
 		.buttonStyle(.plain)
 		.contextMenu {
-			Button("Capture Here") { store.capture(to: e) }
-			Button("Open on the Web") { NSWorkspace.shared.open(store.webURL(e.id)) }
+			Button("Capture here") { store.capture(to: e) }
+			Button("Open on the website") { NSWorkspace.shared.open(store.webURL(e.id)) }
 		}
 	}
 	private var detail: String {
@@ -204,7 +196,7 @@ struct PendingMark: View {
 struct Composer: View {
 	let parent: Entry?
 	var topic: String?
-	var prompt = "Write, or paste a link"
+	var prompt = Words.writeNote
 	var stage: String?
 	var startsAsCode = false
 	@ObservedObject private var store = Store.shared
@@ -222,16 +214,16 @@ struct Composer: View {
 				.textFieldStyle(.plain).lineLimit(2...16)
 				.font(isCode ? .system(size: 13, design: .monospaced) : .system(size: 14))
 			HStack(spacing: 4) {
-				Button("Code", systemImage: "chevron.left.forwardslash.chevron.right") { code = !isCode }
+				Button(Words.code, systemImage: "chevron.left.forwardslash.chevron.right") { code = !isCode }
 					.foregroundStyle(isCode ? Color.primary : .secondary).help(isCode ? "Write as text" : "Write as code")
 					.accessibilityAddTraits(isCode ? .isSelected : [])
 				if page != nil {
-					Button("Screenshot", systemImage: "camera.viewfinder", action: shoot).help("Take a screenshot")
-					Button("Picture", systemImage: "photo") { choosing = true }.help("Add a picture")
+					Button(Words.screenshot, systemImage: "camera.viewfinder", action: shoot).help("Take a screenshot")
+					Button(Words.picture, systemImage: "photo") { choosing = true }.help("Add a picture")
 				}
 				Spacer()
 				if !words.isEmpty {
-					Button("Save", action: save).buttonStyle(MarkerButton()).labelStyle(.titleOnly)
+					Button(Words.save, action: save).buttonStyle(MarkerButton()).labelStyle(.titleOnly)
 						.keyboardShortcut(.return, modifiers: .command).help("⌘ Return")
 				}
 			}

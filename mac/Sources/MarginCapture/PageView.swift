@@ -9,18 +9,10 @@ struct PageView: View {
 	@State private var linked: [(entry: Entry, via: String?)] = []
 	@State private var related: [Entry] = []
 	@State private var linking = false
-	@State private var renaming = false
+	@State private var editing = false
 	@State private var deleting = false
-	@State private var name = ""
 	@State private var chapter = ""
 	@State private var dropping = false
-
-	private static let stages: [(id: String, label: String, hint: String, code: Bool)] = [
-		("first", "First try", "What did you write before looking anything up?", true),
-		("thinking", "How I thought", "Where did you start, what did you rule out, and why?", false),
-		("solution", "Solution", "The version you'd write in an interview", true),
-		("notes", "Notes", "The pattern, the complexity, what to remember", false),
-	]
 
 	var body: some View {
 		if let e = store.entry(id) {
@@ -38,7 +30,7 @@ struct PageView: View {
 					heading(e)
 					if e.kind == "book" { chapters(e) }
 					if e.kind == "problem" {
-						ForEach(Self.stages, id: \.id) { s in
+						ForEach(Words.stages, id: \.id) { s in
 							VStack(alignment: .leading, spacing: 10) {
 								Text(s.label).font(.headline)
 								ForEach(notes.filter { ($0.meta.stage ?? "notes") == s.id }.reversed()) { SnippetCard(e: $0) }
@@ -70,29 +62,21 @@ struct PageView: View {
 		.toolbar {
 			ToolbarItem {
 				Menu("More", systemImage: "ellipsis") {
-					Button("Open on the Web", systemImage: "safari") { NSWorkspace.shared.open(store.webURL(id)) }
-					Button("Rename…", systemImage: "pencil") {
-						name = e.title
-						renaming = true
-					}
-					.disabled(e.pending)
+					Button("Open on the website", systemImage: "safari") { NSWorkspace.shared.open(store.webURL(id)) }
+					Button("\(Words.edit)…", systemImage: "pencil") { editing = true }.disabled(e.pending)
 					Divider()
-					Button("Delete…", systemImage: "trash", role: .destructive) { deleting = true }
+					Button("\(Words.delete)…", systemImage: "trash", role: .destructive) { deleting = true }
 				}
 			}
 		}
-		.alert("Rename", isPresented: $renaming) {
-			TextField("Name", text: $name)
-			Button("Cancel", role: .cancel) {}
-			Button("Rename") { if !name.isEmpty { Task { await store.edit(e, ["title": name]) } } }
-		}
+		.sheet(isPresented: $editing) { EditSheet(e: e) }
 		.confirmationDialog("Delete “\(e.name)” and everything in it?", isPresented: $deleting) {
-			Button("Move to Trash", role: .destructive) { Task { await store.delete(e) } }
+			Button(Words.moveToTrash, role: .destructive) { Task { await store.delete(e) } }
 		} message: {
-			Text("It also leaves the website. You can restore it from the Trash for 30 days.")
+			Text("It also leaves the website. You can restore it from the trash for 30 days.")
 		}
 		.sheet(isPresented: $linking) {
-			QuickPicker(prompt: "Link to…", canCreate: false, hiding: id, close: { linking = false }) { other in
+			QuickPicker(prompt: Words.linkTo, canCreate: false, hiding: id, close: { linking = false }) { other in
 				Task {
 					await store.link(id, other.id)
 					await connect()
@@ -128,9 +112,9 @@ struct PageView: View {
 				.buttonStyle(MarkerButton())
 				.help(live ? "Stop saving captures here" : "Save everything you highlight or screenshot here")
 				if let author = e.meta.author, !author.isEmpty { Text(author).foregroundStyle(.secondary) }
-				if let url = e.meta.url.flatMap(Paste.link) { Link("Open original", destination: url) }
+				if let url = e.meta.url.flatMap(Paste.link) { Link(Words.openOriginal, destination: url) }
 				if e.file("pdf") != nil || store.entry(e.parent_id)?.file("pdf") != nil {
-					Link("Read PDF on the web", destination: store.webURL(id))
+					Link("Read PDF on the website", destination: store.webURL(id))
 				}
 			}
 			.font(.system(size: 13))
@@ -145,7 +129,7 @@ struct PageView: View {
 
 	private func chapters(_ e: Entry) -> some View {
 		VStack(alignment: .leading, spacing: 0) {
-			Text("Chapters").font(.headline).padding(.bottom, 6)
+			Text(Kind.chapter.many).font(.headline).padding(.bottom, 6)
 			ForEach(store.chapters(id)) { c in
 				Button { store.open(c) } label: {
 					HStack(alignment: .firstTextBaseline) {
@@ -159,10 +143,10 @@ struct PageView: View {
 					.padding(.vertical, 10).contentShape(Rectangle())
 				}
 				.buttonStyle(.plain)
-				.contextMenu { Button("Capture Here") { store.capture(to: c) } }
+				.contextMenu { Button("Capture here") { store.capture(to: c) } }
 				Divider()
 			}
-			TextField("Add a chapter", text: $chapter).textFieldStyle(.plain).padding(.vertical, 10)
+			TextField(Words.addChapter, text: $chapter).textFieldStyle(.plain).padding(.vertical, 10)
 				.onSubmit {
 					let title = chapter.trimmingCharacters(in: .whitespaces)
 					guard !title.isEmpty else { return }
@@ -175,18 +159,18 @@ struct PageView: View {
 	private func connections(_ e: Entry) -> some View {
 		VStack(alignment: .leading, spacing: 0) {
 			HStack {
-				Text("Linked").font(.headline)
+				Text(Words.linked).font(.headline)
 				Spacer()
-				Button("Link something") { linking = true }.disabled(e.pending)
+				Button(Words.linkSomething) { linking = true }.disabled(e.pending)
 			}
 			.padding(.bottom, 6)
-			if linked.isEmpty { Text("Nothing linked yet.").foregroundStyle(.secondary).padding(.vertical, 6) }
+			if linked.isEmpty { Text(Words.nothingLinked).foregroundStyle(.secondary).padding(.vertical, 6) }
 			ForEach(linked, id: \.entry.id) { row in
-				line(row.entry, "Unlink") { await store.unlink(row.via ?? id, row.entry.id) }
+				line(row.entry, Words.unlink) { await store.unlink(row.via ?? id, row.entry.id) }
 			}
 			if !related.isEmpty {
-				Text("Already in your library").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 20)
-				ForEach(related) { r in line(r, "Link") { await store.link(id, r.id) } }
+				Text(Words.related).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 20)
+				ForEach(related) { r in line(r, Words.link) { await store.link(id, r.id) } }
 			}
 		}
 	}
@@ -197,7 +181,7 @@ struct PageView: View {
 					VStack(alignment: .leading, spacing: 1) {
 						Text(e.name).lineLimit(2).multilineTextAlignment(.leading)
 						let origin = store.origin(e)
-						Text([e.isSnippet ? "Note" : Kind.of(e.kind).one, origin.isEmpty ? e.topic : origin].compactMap { $0 }.joined(separator: " · "))
+						Text([Kind.of(e.kind).one, origin.isEmpty ? e.topic : origin].compactMap { $0 }.joined(separator: " · "))
 							.font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
 					}
 					.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -222,6 +206,51 @@ struct PageView: View {
 	}
 }
 
+struct EditSheet: View {
+	let e: Entry
+	@ObservedObject private var store = Store.shared
+	@Environment(\.dismiss) private var dismiss
+	@State private var name = ""
+	@State private var topic = ""
+	private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+	var body: some View {
+		VStack(alignment: .leading, spacing: 14) {
+			Text("\(Words.edit) \(Kind.of(e.kind).one.lowercased())").font(Look.book(24))
+			TextField(Words.name, text: $name)
+			// Chapters always share their book's topic.
+			if e.parent_id == nil { TopicField(topic: $topic) }
+			HStack {
+				Spacer()
+				Button(Words.cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+				Button(Words.save) {
+					var fields: [String: Any] = ["title": clean]
+					if e.parent_id == nil { fields["topic"] = topic }
+					Task { await store.edit(e, fields) }
+					dismiss()
+				}
+				.keyboardShortcut(.defaultAction).disabled(clean.isEmpty)
+			}
+		}
+		.textFieldStyle(.roundedBorder).controlSize(.large)
+		.padding(24).frame(width: 440)
+		.onAppear {
+			name = e.title
+			topic = e.topic ?? ""
+		}
+	}
+}
+
+struct TopicField: View {
+	@Binding var topic: String
+	@ObservedObject private var store = Store.shared
+	var body: some View {
+		HStack {
+			TextField(Words.topic, text: $topic, prompt: Text("\(Words.topic) (optional)"))
+			Menu("Topics") { ForEach(store.topics, id: \.self) { t in Button(t) { topic = t } } }.fixedSize()
+		}
+	}
+}
+
 struct SnippetCard: View {
 	let e: Entry
 	var showsOrigin = false
@@ -236,12 +265,12 @@ struct SnippetCard: View {
 		VStack(alignment: .leading, spacing: 10) {
 			main
 			if editing {
-				TextField("Add your own words", text: $draft, axis: .vertical).lineLimit(3...16).textFieldStyle(.roundedBorder)
+				TextField(Words.ownWords, text: $draft, axis: .vertical).lineLimit(3...16).textFieldStyle(.roundedBorder)
 					.font(e.meta.type == "code" ? .system(size: 13, design: .monospaced) : .system(size: 14))
 				HStack {
 					Spacer()
-					Button("Cancel") { editing = false }
-					Button("Save") {
+					Button(Words.cancel) { editing = false }
+					Button(Words.save) {
 						Task {
 							await store.edit(e, ["body": draft])
 							editing = false
@@ -263,9 +292,9 @@ struct SnippetCard: View {
 		.onHover { hovering = $0 }
 		.contextMenu { actions }
 		.confirmationDialog("Delete this note?", isPresented: $deleting) {
-			Button("Move to Trash", role: .destructive) { Task { await store.delete(e) } }
+			Button(Words.moveToTrash, role: .destructive) { Task { await store.delete(e) } }
 		} message: {
-			Text("It also leaves the website. You can restore it from the Trash for 30 days.")
+			Text("It also leaves the website. You can restore it from the trash for 30 days.")
 		}
 		.sheet(isPresented: $showing) {
 			VStack(spacing: 0) {
@@ -359,18 +388,18 @@ struct SnippetCard: View {
 			.padding(.horizontal, 6).padding(.vertical, 2).background(Look.marker, in: RoundedRectangle(cornerRadius: 5))
 	}
 	@ViewBuilder private var actions: some View {
-		Button(e.meta.type == "quote" && e.body.isEmpty ? "Add a Note" : "Edit") {
+		Button(e.meta.type == "quote" && e.body.isEmpty ? Words.addNote : Words.edit) {
 			draft = e.body
 			editing = true
 		}
 		.disabled(e.pending)
-		Button("Copy Text") {
+		Button("Copy text") {
 			NSPasteboard.general.clearContents()
 			NSPasteboard.general.setString([e.extra, e.body].filter { !$0.isEmpty }.joined(separator: "\n\n"), forType: .string)
 		}
 		.disabled(e.extra.isEmpty && e.body.isEmpty)
 		Divider()
-		Button("Delete…", role: .destructive) { deleting = true }
+		Button("\(Words.delete)…", role: .destructive) { deleting = true }
 	}
 }
 
@@ -396,7 +425,7 @@ struct InkView: View {
 		}
 		.aspectRatio(max(0.2, box.width / max(1, box.height)), contentMode: .fit)
 		.background(.white, in: RoundedRectangle(cornerRadius: 6))
-		.accessibilityLabel("Handwriting")
+		.accessibilityLabel(Words.drawing)
 	}
 	private func color(_ hex: String) -> Color {
 		let n = UInt32(hex.dropFirst(), radix: 16) ?? 0x1B2422

@@ -60,7 +60,7 @@ Add `--local` to back up or restore the local library.
 Drag Margin to Applications before turning on "Open when I log in".
 
 - Open a page and press "Capture here". Highlights, screenshots and (if you turn it on) anything you copy go there until you change it.
-- Margin opens with Touch ID or your Mac password (Settings, Privacy). It's off by default in Margin Local. It hides the window; it doesn't encrypt the offline copy on disk.
+- Margin opens with Touch ID or your Mac password (Settings, Security). It's off by default in Margin Local. It hides the window; it doesn't encrypt the offline copy on disk.
 - Everything is written to `~/Library/Application Support/Margin Capture` (or `Margin Capture (local)`) first and synced afterwards, so you can create pages and capture offline.
 - Put your passcode in Margin's Settings once to connect it.
 - `open --env MARGIN_PROFILE=test mac/build/Margin.app` runs it with separate settings and a separate offline library. It still syncs to the address in its Settings.
@@ -68,6 +68,10 @@ Drag Margin to Applications before turning on "Open when I log in".
 ## Book search
 
 Adding a book looks it up in Open Library (title, author, cover) and takes the chapters from the Library of Congress, or Open Library if it has none. Both are free and need no key. The server asks them, not your device; the Library of Congress only offers plain HTTP, and it's sent the title and author's surname.
+
+## Words
+
+Both apps take their names for things from `shared/words.json`. After changing it, run `npm run words` and rebuild the Mac app. The tests fail if the two differ or an old name comes back.
 
 ## Layout
 

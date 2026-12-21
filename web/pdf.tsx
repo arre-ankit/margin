@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { Anchor, Entry } from "./api.ts";
 import { InkSurface, INKS, PenTools } from "./ink.tsx";
 import type { Pen, Stroke } from "./ink.tsx";
+import { WORDS } from "./words.ts";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const OPTIONS = {
@@ -167,7 +168,7 @@ function Page({
 								key={m.id + i}
 								type="button"
 								tabIndex={i ? -1 : 0}
-								aria-label={`Go to note: ${(m.extra || m.body || "clip").slice(0, 60)}`}
+								aria-label={`Go to note: ${(m.extra || m.body || WORDS.screenshot).slice(0, 60)}`}
 								className={`mark ${m.meta.type === "image" ? "clip" : ""} ${flash === m.id ? "flash" : ""}`}
 								style={{
 									left: `${r[0] * 100}%`,
@@ -419,7 +420,7 @@ export function PdfReader({
 						if (!waiting.current.has(page)) {
 							waiting.current.set(page, job);
 						}
-						setStatus(`Ink isn't saved yet. ${e.message}`);
+						setStatus(`The drawing isn't saved yet. ${e.message}`);
 					},
 				);
 		}
@@ -464,9 +465,9 @@ export function PdfReader({
 				<div className="segmented" role="group" aria-label="Tool">
 					{(
 						[
-							["read", "Highlight"],
-							["clip", "Clip"],
-							["pen", "Write"],
+							["read", WORDS.highlight],
+							["clip", WORDS.screenshot],
+							["pen", WORDS.pen],
 						] as const
 					).map(([id, label]) => (
 						<button
@@ -529,7 +530,7 @@ export function PdfReader({
 			</div>
 			{(status || tool === "clip") && (
 				<p className={status ? "reader-note error" : "reader-note"} role="status">
-					{status || "Drag a box around a diagram to keep it as a note."}
+					{status || "Drag a box around a diagram to save it as a note."}
 				</p>
 			)}
 			<div
@@ -585,7 +586,7 @@ export function PdfReader({
 						onPointerDown={(e) => e.preventDefault()}
 						onClick={quote}
 					>
-						Highlight
+						{WORDS.highlight}
 					</button>
 				)}
 			</div>
