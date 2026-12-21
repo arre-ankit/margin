@@ -26,6 +26,8 @@ export type Meta = {
 	author?: string;
 	youtube?: string;
 	startPage?: number;
+	/** A highlight worth remembering above the rest. */
+	key?: boolean;
 	/** Open Library's number for the book's cover. */
 	cover?: number;
 	/** Where a Mac capture was taken. */
@@ -47,6 +49,7 @@ export type Entry = {
 	body: string;
 	extra: string;
 	meta: Meta;
+	position: number;
 	created_at: number;
 	files: Array<FileInfo>;
 	parent_title: string | null;

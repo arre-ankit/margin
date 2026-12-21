@@ -260,20 +260,38 @@ function lines(rects: Array<Rect>): Array<Rect> {
 	return out.map((r) => r.map((n) => Math.round(n * 1e4) / 1e4) as Rect);
 }
 
+const words = (t: string) =>
+	t
+		.toLowerCase()
+		.replace(/^\s*(?:chapter\s+)?\d{1,2}[\s.:)-]+/, "")
+		.replaceAll(/[^\p{L}\p{N}]+/gu, " ")
+		.trim();
+
 export function PdfReader({
 	url,
-	startPage,
+	startPage: knownStart,
+	chapter,
+	wide,
+	onWide,
+	onClose,
 	snippets,
 	target,
 	...on
 }: {
 	url: string;
-	startPage: number;
+	startPage: number | undefined;
+	/** Used to find the right page in the PDF's own contents when no start page is set. */
+	chapter: string | undefined;
+	wide: boolean;
+	onWide: () => void;
+	onClose: () => void;
 	snippets: Array<Entry>;
 	/** Jump here. `key` changes each time so the same spot can be visited twice. */
 	target: { anchor: Anchor; id?: string; key: number } | null;
 } & Handlers) {
 	const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
+	const [foundStart, setFoundStart] = useState<number>();
+	const startPage = knownStart ?? foundStart ?? 1;
 	const [error, setError] = useState("");
 	const [ratio, setRatio] = useState(1.4);
 	const [fit, setFit] = useState(0);
@@ -302,6 +320,14 @@ export function PdfReader({
 			async (d) => {
 				const v = (await d.getPage(1)).getViewport({ scale: 1 });
 				setRatio(v.height / v.width);
+				if (chapter && !knownStart) {
+					const name = words(chapter);
+					const list = await chaptersOf(d).catch(() => []);
+					setFoundStart(
+						list.find((c) => words(c.title) === name || words(c.title).startsWith(`${name} `))
+							?.startPage,
+					);
+				}
 				setDoc(d);
 			},
 			(error_: Error) => {
@@ -311,6 +337,8 @@ export function PdfReader({
 			},
 		);
 		return () => void task.destroy();
+		// The start page only matters when the PDF first opens.
+		// oxlint-disable-next-line react-hooks/exhaustive-deps
 	}, [url]);
 
 	useEffect(() => {
@@ -526,6 +554,12 @@ export function PdfReader({
 					onClick={() => setZoom(Math.min(3, zoom + 0.25))}
 				>
 					+
+				</button>
+				<button type="button" className="widen" onClick={onWide}>
+					{wide ? "Smaller" : "Larger"}
+				</button>
+				<button type="button" onClick={onClose}>
+					{WORDS.closePdf}
 				</button>
 			</div>
 			{(status || tool === "clip") && (

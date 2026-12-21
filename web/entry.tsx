@@ -12,6 +12,7 @@ import {
 	useApi,
 } from "./api.ts";
 import type { Anchor, Entry, EntryPage } from "./api.ts";
+import { Leaf } from "./leaf.tsx";
 import { A, go } from "./router.tsx";
 import { STAGES, WORDS } from "./words.ts";
 import {
@@ -40,6 +41,7 @@ export function EntryView({
 	const { data, error } = useApi<EntryPage>(`/entries/${id}`, true);
 	const book = data?.trail.find((t) => t.kind === "book");
 	const [reading, setReading] = useState(false);
+	const [wide, setWide] = useState(false);
 	const [target, setTarget] = useState<{ anchor: Anchor; id?: string; key: number } | null>(null);
 	const [focus, setFocus] = useState(note);
 	const seek = useRef<(t: number) => void>(undefined);
@@ -89,13 +91,13 @@ export function EntryView({
 	const { entry, trail, chapters, snippets, links } = data;
 	const own = fileUrl(entry, "pdf");
 	const pdf = own ?? (book && fileUrl(book, "pdf"));
-	const showPdf = Boolean(pdf) && (entry.kind !== "book" || reading);
+	const showPdf = Boolean(pdf) && reading;
 	const showAnchor = (e: Entry) => {
 		setReading(true);
 		setTarget({ anchor: e.meta.anchor!, id: e.id, key: Date.now() });
 	};
 	const card = (s: Entry) => (
-		<SnippetCard
+		<Leaf
 			key={s.id}
 			e={s}
 			focused={focus === s.id}
@@ -107,7 +109,11 @@ export function EntryView({
 		<Suspense fallback={<section className="reader" />}>
 			<PdfReader
 				url={pdf!}
-				startPage={own ? 1 : (entry.meta.startPage ?? 1)}
+				startPage={own ? 1 : entry.meta.startPage}
+				chapter={own || entry.kind !== "chapter" ? undefined : entry.title}
+				wide={wide}
+				onWide={() => setWide(!wide)}
+				onClose={() => setReading(false)}
 				snippets={snippets}
 				target={target}
 				onMark={(mark) => setFocus(mark)}
@@ -135,13 +141,28 @@ export function EntryView({
 		<Player id={entry.meta.youtube} title={entry.title} seek={seek} now={now} />
 	) : null;
 
+	const isVideo = entry.kind === "video";
+	const write = (
+		<Composer
+			parentId={id}
+			meta={() => (isVideo ? { t: Math.floor(now.current()) } : {})}
+			onAdded={(added) => setFocus(added.id)}
+		/>
+	);
 	return (
-		<div className={pane ? "entry split" : "entry"}>
-			{pane && (
-				<div className={`pane pane-${entry.kind === "video" ? "video" : "pdf"}`}>{pane}</div>
-			)}
+		<div
+			className={`entry ${pane ? (isVideo ? "split" : wide ? "with-pdf wide" : "with-pdf") : ""}`}
+		>
+			{pane && isVideo && <div className="pane pane-video">{pane}</div>}
 			<div className="notes">
-				<Heading entry={entry} trail={trail} />
+				<Heading
+					entry={entry}
+					trail={trail}
+					count={snippets.length}
+					ownPdf={Boolean(own)}
+					reading={showPdf}
+					onRead={pdf && entry.kind !== "book" ? () => setReading(!reading) : undefined}
+				/>
 				{entry.kind === "book" && (
 					<Chapters
 						book={entry}
@@ -150,7 +171,6 @@ export function EntryView({
 						onRead={() => setReading(!reading)}
 					/>
 				)}
-				{entry.kind === "chapter" && <PdfControl entry={entry} inherited={!own && Boolean(pdf)} />}
 				{entry.kind === "problem" ? (
 					STAGES.map((stage) => (
 						<section key={stage.id} className="stage-block">
@@ -167,30 +187,65 @@ export function EntryView({
 				) : (
 					<section>
 						{entry.kind === "book" && <h2>Notes on the whole book</h2>}
-						<Composer
-							parentId={id}
-							placeholder={entry.kind === "video" ? WORDS.writeNote : WORDS.writeNote}
-							meta={() => (entry.kind === "video" ? { t: Math.floor(now.current()) } : {})}
-						/>
-						<div className="stack">
+						{/* While a video plays you write as you go, so writing comes first there. */}
+						{isVideo && write}
+						<div className="sheet">
 							{[...snippets]
-								.sort((a, b) =>
-									entry.kind === "video"
-										? (a.meta.t ?? 0) - (b.meta.t ?? 0)
-										: (a.meta.anchor?.page ?? 0) - (b.meta.anchor?.page ?? 0) ||
-											b.created_at - a.created_at,
+								.sort(
+									(a, b) =>
+										(isVideo
+											? (a.meta.t ?? 0) - (b.meta.t ?? 0)
+											: (a.meta.anchor?.page ?? 1e6) - (b.meta.anchor?.page ?? 1e6)) ||
+										a.created_at - b.created_at,
 								)
 								.map(card)}
 						</div>
+						{!isVideo && write}
 					</section>
 				)}
+				{entry.kind === "chapter" && book && <Turn book={book.id} here={id} />}
 				<Connections entry={entry} links={links} onPeek={onPeek} />
 			</div>
+			{pane && !isVideo && <div className="pane pane-pdf">{pane}</div>}
 		</div>
 	);
 }
 
-function Heading({ entry, trail }: { entry: Entry; trail: Array<Entry> }) {
+/** The chapters either side, so you can keep going without returning to the book. */
+function Turn({ book, here }: { book: string; here: string }) {
+	const { data } = useApi<Entry[]>(`/entries?parent=${book}&kind=chapter`);
+	const all = [...(data ?? [])].sort((a, b) => a.position - b.position);
+	const at = all.findIndex((c) => c.id === here);
+	const [before, after] = [all[at - 1], all[at + 1]];
+	if (at < 0 || all.length < 2) {
+		return null;
+	}
+	return (
+		<nav className="turn" aria-label="Chapters">
+			{before ? <A href={pathOf(before)}>← {nameOf(before)}</A> : <span />}
+			<small>
+				{at + 1} of {all.length}
+			</small>
+			{after ? <A href={pathOf(after)}>{nameOf(after)} →</A> : <span />}
+		</nav>
+	);
+}
+
+function Heading({
+	entry,
+	trail,
+	count,
+	ownPdf,
+	reading,
+	onRead,
+}: {
+	entry: Entry;
+	trail: Array<Entry>;
+	count: number;
+	ownPdf: boolean;
+	reading: boolean;
+	onRead: (() => void) | undefined;
+}) {
 	const [editing, setEditing] = useState(false);
 	const [error, setError] = useState("");
 	const topics = useApi<Array<{ name: string }>>(editing ? "/topics" : null);
@@ -244,6 +299,7 @@ function Heading({ entry, trail }: { entry: Entry; trail: Array<Entry> }) {
 							<input name="page" type="number" min={1} defaultValue={entry.meta.startPage ?? ""} />
 						</label>
 					)}
+					{entry.kind === "chapter" && onRead && <PdfControl entry={entry} inherited={!ownPdf} />}
 					{error && <p className="error">{error}</p>}
 					<div className="row">
 						<DeleteButton
@@ -274,9 +330,27 @@ function Heading({ entry, trail }: { entry: Entry; trail: Array<Entry> }) {
 								Open original ↗
 							</a>
 						)}
+						{entry.kind !== "book" && count > 0 && (
+							<span>
+								{count} {count === 1 ? "note" : "notes"}
+							</span>
+						)}
 						<button type="button" onClick={() => setEditing(true)}>
 							{WORDS.edit}
 						</button>
+						<span className="grow" />
+						{onRead
+							? !reading && (
+									<button
+										type="button"
+										className="pdf-toggle"
+										aria-expanded={false}
+										onClick={onRead}
+									>
+										{WORDS.openPdf}
+									</button>
+								)
+							: entry.kind === "chapter" && <PdfControl entry={entry} />}
 					</div>
 				</>
 			)}
@@ -394,7 +468,7 @@ function Chapters({
 				<h2 className="grow">Chapters</h2>
 				{pdf && (
 					<button type="button" aria-pressed={reading} onClick={onRead}>
-						{reading ? "Close PDF" : "Read PDF"}
+						{reading ? WORDS.closePdf : WORDS.openPdf}
 					</button>
 				)}
 				<PdfControl entry={book} />

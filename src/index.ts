@@ -492,7 +492,8 @@ app.get("/entries/:id/related", async (c) => {
 		c.env,
 		ids.filter((x) => !skip.has(x)),
 	);
-	const siblings = rows.filter((r) => !(r.kind === "snippet" && r.parent_id === entry.parent_id));
+	// The other notes on this page and the other chapters of this book are already a click away.
+	const siblings = rows.filter((r) => !r.parent_id || r.parent_id !== entry.parent_id);
 	return c.json(siblings.slice(0, 5).map(shape));
 });
 

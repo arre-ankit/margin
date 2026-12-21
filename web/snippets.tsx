@@ -526,7 +526,7 @@ export function LinkText({ e }: { e: Entry }) {
 	);
 }
 
-function Source({ app, title, url }: { app?: string; title?: string; url?: string }) {
+export function Source({ app, title, url }: { app?: string; title?: string; url?: string }) {
 	const label = title || app;
 	const href = url && safeUrl(url);
 	if (!label) {
