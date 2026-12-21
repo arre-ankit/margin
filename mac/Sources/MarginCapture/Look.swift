@@ -1,0 +1,60 @@
+import AppKit
+import MarginCore
+import SwiftUI
+
+/// The same colors as the website, so the two read as one thing.
+enum Look {
+	static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+		Color(
+			nsColor: NSColor(name: nil) { appearance in
+				let hex = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+				return NSColor(
+					srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255,
+					blue: CGFloat(hex & 255) / 255, alpha: 1)
+			})
+	}
+	static let ground = adaptive(0xE9EDEB, 0x161B1A)
+	static let card = adaptive(0xFFFFFF, 0x212827)
+	static let sunk = adaptive(0xDDE3E0, 0x0F1312)
+	static let marker = Color(red: 1, green: 0.878, blue: 0.29)
+	static let onMarker = Color(red: 0.106, green: 0.141, blue: 0.133)
+
+	static func book(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font {
+		.system(size: size, weight: weight, design: .serif)
+	}
+}
+
+struct Kind: Identifiable, Hashable {
+	let id: String
+	let one: String
+	let many: String
+	let symbol: String
+	static let page = Kind(id: "note", one: "Page", many: "Pages", symbol: "doc.text")
+	static let book = Kind(id: "book", one: "Book", many: "Books", symbol: "book.closed")
+	static let video = Kind(id: "video", one: "Video", many: "Videos", symbol: "play.rectangle")
+	static let problem = Kind(id: "problem", one: "Problem", many: "Problems", symbol: "curlybraces")
+	static let chapter = Kind(id: "chapter", one: "Chapter", many: "Chapters", symbol: "bookmark")
+	/// What you can start on its own. Chapters are added inside a book.
+	static let all = [page, book, video, problem]
+	static func of(_ id: String) -> Kind { (all + [chapter]).first { $0.id == id } ?? page }
+}
+
+struct MarkerButton: ButtonStyle {
+	func makeBody(configuration: Configuration) -> some View {
+		configuration.label
+			.font(.system(size: 13, weight: .semibold))
+			.foregroundStyle(Look.onMarker)
+			.padding(.horizontal, 14).padding(.vertical, 7)
+			.background(Look.marker.opacity(configuration.isPressed ? 0.75 : 1), in: Capsule())
+	}
+}
+
+extension View {
+	func card() -> some View { background(Look.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous)) }
+}
+
+func clock(_ t: Double) -> String {
+	let s = Int(t)
+	return s >= 3600
+		? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+}
