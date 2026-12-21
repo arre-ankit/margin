@@ -138,6 +138,12 @@ final class OutboxTests: XCTestCase {
 		XCTAssertEqual(library.topics, ["DSA"])
 	}
 
+	func testPastedContentsPage() {
+		XCTAssertEqual(
+			Paste.chapters("1. Scale From Zero ..... 5\nChapter 2: Estimation\t33\n\n• 3D rendering\n2001: a retrospective"),
+			["Scale From Zero", "Estimation", "3D rendering", "2001: a retrospective"])
+	}
+
 	func testPastedLinks() {
 		XCTAssertEqual(Paste.youtube("https://www.youtube.com/watch?t=3&v=aqz-KE-bpKQ"), "aqz-KE-bpKQ")
 		XCTAssertEqual(Paste.leetcode("https://leetcode.com/problems/two-sum/"), "Two Sum")

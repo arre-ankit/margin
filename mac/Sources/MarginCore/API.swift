@@ -150,6 +150,28 @@ public actor API {
 	}
 	public func unlink(_ a: String, _ b: String) async throws { _ = try await send("/links/\(a)/\(b)", "DELETE") }
 
+	public struct Book: Decodable, Identifiable, Hashable, Sendable {
+		public let key: String, title: String, author: String
+		public let year: Int?, cover: Int?
+		public var id: String { key }
+	}
+	public struct Chapters: Decodable, Sendable {
+		public let chapters: [String]
+		public let source: String?
+	}
+	private static func query(_ items: [String: String]) -> String {
+		// "+" would arrive as a space, so C++ needs it spelled out.
+		let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+		return items.map { "\($0)=\($1.addingPercentEncoding(withAllowedCharacters: safe) ?? "")" }.joined(separator: "&")
+	}
+	public func books(_ text: String) async throws -> [Book] {
+		try await JSONDecoder().decode([Book].self, from: send("/books?" + Self.query(["q": text])))
+	}
+	public func chapters(of book: Book) async throws -> Chapters {
+		let query = Self.query(["title": book.title, "author": book.author])
+		return try await JSONDecoder().decode(Chapters.self, from: send("/books/\(book.key)/chapters?\(query)"))
+	}
+
 	private struct Video: Decodable { let title: String, author: String }
 	public func video(_ id: String) async -> (title: String, author: String)? {
 		guard let data = try? await send("/youtube/\(id)"), let v = try? JSONDecoder().decode(Video.self, from: data) else {

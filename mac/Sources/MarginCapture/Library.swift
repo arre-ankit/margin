@@ -145,6 +145,12 @@ struct EntryTile: View {
 					Group {
 						if e.file("media") != nil {
 							Color.clear.overlay(alignment: .top) { Picture(e: e, fill: true) }
+						} else if let cover = e.meta.cover {
+							AsyncImage(url: URL(string: "https://covers.openlibrary.org/b/id/\(cover)-L.jpg")) {
+								$0.resizable().aspectRatio(contentMode: .fill)
+							} placeholder: {
+								Look.sunk
+							}
 						} else {
 							Text(e.title).font(Look.book(21)).foregroundStyle(Color(white: 0.95)).multilineTextAlignment(.leading)
 								.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -203,6 +209,7 @@ struct Composer: View {
 	var startsAsCode = false
 	@ObservedObject private var store = Store.shared
 	@State private var text = ""
+	private var draft: String { "\(parent?.id ?? "-")/\(topic ?? "-")/\(stage ?? "-")" }
 	@State private var code: Bool?
 	@State private var choosing = false
 	private var isCode: Bool { code ?? startsAsCode }
@@ -231,6 +238,8 @@ struct Composer: View {
 			.labelStyle(.iconOnly).buttonStyle(.borderless).frame(minHeight: 28)
 		}
 		.padding(14)
+		.onAppear { if text.isEmpty { text = store.drafts[draft] ?? "" } }
+		.onChange(of: text) { store.drafts[draft] = text.isEmpty ? nil : text }
 		.fileImporter(isPresented: $choosing, allowedContentTypes: [.png, .jpeg, .heic, .tiff]) { result in
 			guard let url = try? result.get() else { return }
 			Composer.add(picture: url, to: page, stage: stage)

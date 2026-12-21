@@ -29,6 +29,8 @@ public struct Meta: Codable, Hashable, Sendable {
 	public var html: String?
 	public var author: String?
 	public var youtube: String?
+	/// Open Library's number for a book's cover.
+	public var cover: Int?
 	public var source: Source?
 	public init() {}
 }
@@ -158,6 +160,15 @@ public struct Snapshot: Codable, Sendable {
 }
 
 public enum Paste {
+	/// One chapter per line. Copes with a contents page pasted straight from a shop or a PDF.
+	public static func chapters(_ text: String) -> [String] {
+		Array(
+			text.split(whereSeparator: \.isNewline).map { line in
+				[#"^\s*(?:[Cc]hapter\s+)?\d{1,2}\s*[.:)\-–]\s*"#, #"^\s*[-•*]\s+"#, #"(?:\s*\.{2,}\s*|\s{2,}|\t)\d{1,4}\s*$"#]
+					.reduce(String(line)) { $0.replacingOccurrences(of: $1, with: "", options: .regularExpression) }
+					.trimmingCharacters(in: .whitespaces)
+			}.filter { !$0.isEmpty }.prefix(100))
+	}
 	public static func youtube(_ text: String) -> String? {
 		match(text, #"(?:youtube\.com/(?:watch\?(?:\S*&)?v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{11})"#)
 	}

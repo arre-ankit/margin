@@ -40,6 +40,7 @@ struct ShortcutField: View {
 
 struct SettingsView: View {
 	@ObservedObject private var store = Store.shared
+	@ObservedObject private var lock = Lock.shared
 	@State private var address = Store.shared.server.absoluteString
 	@State private var passcode = Passcode.read() ?? ""
 	@State private var saved = Passcode.read() ?? ""
@@ -80,6 +81,16 @@ struct SettingsView: View {
 			Section("Permissions") {
 				permission("Accessibility", "Reads the text you've selected in other apps.", accessible, Actions.askAccessibility)
 				permission("Screen Recording", "Takes screenshots. Reopen Margin after turning it on.", screen, Actions.askScreen)
+			}
+			Section("Privacy") {
+				Toggle(isOn: Binding(get: { lock.isOn }, set: { on in Task { await lock.set(on) } })) {
+					Text("Open with \(Lock.method)")
+					Text(
+						Lock.available
+							? "Asks when Margin opens, after your Mac locks or sleeps, and after 15 minutes away. Captures keep working while it's locked."
+							: "Set a password for your Mac first.")
+				}
+				.disabled(!Lock.available)
 			}
 			Section { Toggle("Open when I log in", isOn: Binding(get: { store.startsAtLogin }, set: { store.startsAtLogin = $0 })) }
 		}

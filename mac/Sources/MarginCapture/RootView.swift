@@ -2,8 +2,16 @@ import MarginCore
 import SwiftUI
 
 struct RootView: View {
-	@ObservedObject private var store = Store.shared
+	@ObservedObject private var lock = Lock.shared
 	@Environment(\.openWindow) private var openWindow
+	var body: some View {
+		Group { if lock.locked { LockView() } else { MainView() } }
+			.onAppear { AppDelegate.openMain = { openWindow(id: "main") } }
+	}
+}
+
+struct MainView: View {
+	@ObservedObject private var store = Store.shared
 	@State private var picking = false
 
 	var body: some View {
@@ -50,7 +58,6 @@ struct RootView: View {
 			Text(store.problem ?? "")
 		}
 		.tint(Look.adaptive(0x35524A, 0xC4D3CD))
-		.onAppear { AppDelegate.openMain = { openWindow(id: "main") } }
 	}
 
 	/// Nothing is selected while a page is open, so clicking any row leaves the page, even the row you came from.
@@ -141,6 +148,10 @@ struct NewPageSheet: View {
 	@State private var author = ""
 	@State private var topic = ""
 	@State private var captureHere = true
+	@State private var found: [API.Book] = []
+	@State private var picked: API.Book?
+	@State private var chapters = ""
+	@State private var status = ""
 	@State private var busy = false
 	@State private var error = ""
 	@FocusState private var typing: Bool
@@ -149,7 +160,83 @@ struct NewPageSheet: View {
 		switch kind {
 		case .video: "YouTube link"
 		case .problem: "LeetCode link or name"
+		case .book: "Title. Start typing to search"
 		default: "Name"
+		}
+	}
+	/// Only looks things up. Everything it fills in can still be changed.
+	@ViewBuilder private var bookFields: some View {
+		if !found.isEmpty {
+			ScrollView {
+				VStack(spacing: 0) {
+					ForEach(found) { book in
+						Button { pick(book) } label: {
+							HStack(spacing: 12) {
+								AsyncImage(url: book.cover.flatMap { URL(string: "https://covers.openlibrary.org/b/id/\($0)-S.jpg") }) {
+									$0.resizable().aspectRatio(contentMode: .fill)
+								} placeholder: {
+									Look.sunk
+								}
+								.frame(width: 30, height: 42).clipShape(RoundedRectangle(cornerRadius: 3))
+								VStack(alignment: .leading, spacing: 2) {
+									Text(book.title).lineLimit(1)
+									Text([book.author, book.year.map(String.init) ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+										.font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+								}
+								Spacer()
+							}
+							.padding(.vertical, 5).contentShape(Rectangle())
+						}
+						.buttonStyle(.plain)
+						Divider()
+					}
+				}
+			}
+			.frame(height: 190)
+		}
+		TextField("Author", text: $author)
+		Text("Chapters, one per line").font(.callout)
+		TextEditor(text: $chapters).font(.system(size: 13)).frame(height: 130)
+			.scrollContentBackground(.hidden).padding(6).background(Look.sunk, in: RoundedRectangle(cornerRadius: 8))
+		if !status.isEmpty {
+			Text(status).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+		}
+	}
+	private func search() async {
+		let text = name.trimmingCharacters(in: .whitespaces)
+		guard kind == .book, text.count >= 3, text != picked?.title else {
+			found = []
+			return
+		}
+		picked = nil
+		// Wait for a pause in the typing. Another key press cancels this and starts over.
+		guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
+		status = "Searching…"
+		do {
+			let books = try await store.api.books(text)
+			guard !Task.isCancelled else { return }
+			found = books
+			status = books.isEmpty ? "No match. You can still type the details yourself." : ""
+		} catch {
+			if !Task.isCancelled { status = "Can't search right now. You can still type the details yourself." }
+		}
+	}
+	private func pick(_ book: API.Book) {
+		picked = book
+		name = book.title
+		author = book.author
+		found = []
+		chapters = ""
+		status = "Looking for the chapters…"
+		Task {
+			let result = try? await store.api.chapters(of: book)
+			guard picked == book else { return }
+			// Don't write over chapters typed or pasted while waiting.
+			if let result, chapters.isEmpty { chapters = result.chapters.joined(separator: "\n") }
+			status =
+				result?.source.map {
+					"Found \(result?.chapters.count ?? 0) chapters in \($0 == "Open Library" ? $0 : "the \($0)"). Check them against your edition."
+				} ?? "No free chapter list for this one. Paste the contents page here, one chapter per line."
 		}
 	}
 	var body: some View {
@@ -161,7 +248,7 @@ struct NewPageSheet: View {
 			.pickerStyle(.segmented).labelsHidden()
 			VStack(alignment: .leading, spacing: 12) {
 				TextField(label, text: $name).focused($typing).font(.system(size: 16)).onSubmit(create)
-				if kind == .book { TextField("Author", text: $author) }
+				if kind == .book { bookFields }
 				HStack {
 					TextField("Topic", text: $topic, prompt: Text("Topic (optional)"))
 					Menu("Topics") { ForEach(store.topics, id: \.self) { t in Button(t) { topic = t } } }.fixedSize()
@@ -184,6 +271,7 @@ struct NewPageSheet: View {
 			if case .topic(let t) = store.route { topic = t }
 		}
 		.onChange(of: kind) { error = "" }
+		.task(id: [kind.id, name]) { await search() }
 	}
 	private func create() {
 		let text = name.trimmingCharacters(in: .whitespaces)
@@ -207,7 +295,8 @@ struct NewPageSheet: View {
 		Task {
 			let made = await store.make(
 				kind, title: title, topic: topic.isEmpty && kind == .problem ? "DSA" : topic,
-				author: author.isEmpty ? nil : author, url: url)
+				author: kind != .book || author.isEmpty ? nil : author, url: url,
+				cover: kind == .book ? picked?.cover : nil, chapters: kind == .book ? Paste.chapters(chapters) : [])
 			if captureHere { store.capture(to: made) }
 			dismiss()
 			store.open(made)

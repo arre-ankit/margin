@@ -9,17 +9,22 @@ enum Actions {
 	/// Whatever was grabbed is held while a page is chosen, so the first capture isn't lost.
 	private static func withPage(_ then: @escaping (Page) -> Void) {
 		if let page = Store.shared.page { return then(page) }
-		Panels.show(
+		pickPage(
 			QuickPicker(prompt: "Where should this go?", close: Panels.close) {
 				Store.shared.capture(to: $0)
 				if let page = Store.shared.page { then(page) }
 			})
 	}
 
+	/// The list of pages is part of the library, so it needs unlocking too.
+	private static func pickPage(_ picker: QuickPicker) {
+		Task { if await Lock.shared.unlock() { Panels.show(picker) } }
+	}
+
 	static func run(_ action: Action) {
 		switch action {
 		case .page:
-			Panels.show(
+			pickPage(
 				QuickPicker(prompt: "Capture to…", close: Panels.close) {
 					Store.shared.capture(to: $0)
 					Toast.show("Capturing to \($0.name)", "Everything you grab goes here until you change it.")

@@ -67,7 +67,10 @@ final class Store: ObservableObject {
 
 	private(set) var api: API
 	let outbox: Outbox
-	private let defaults: UserDefaults
+	nonisolated static let defaults = trial.flatMap { UserDefaults(suiteName: "app.margin.capture.\($0)") } ?? .standard
+	private var defaults: UserDefaults { Self.defaults }
+	/// Unsaved typing, kept while Margin is locked.
+	var drafts: [String: String] = [:]
 	private let cache: URL
 	private var known: Snapshot
 	private var byID: [String: Entry] = [:]
@@ -76,8 +79,7 @@ final class Store: ObservableObject {
 	private var timer: Timer?
 
 	private init() {
-		let store = Self.trial.flatMap { UserDefaults(suiteName: "app.margin.capture.\($0)") } ?? .standard
-		defaults = store
+		let store = Self.defaults
 		func load<T: Decodable>(_ key: String, _ type: T.Type) -> T? {
 			store.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) }
 		}
@@ -204,11 +206,13 @@ final class Store: ObservableObject {
 
 	@discardableResult
 	func make(
-		_ kind: Kind, title: String, topic: String? = nil, parent: Entry? = nil, author: String? = nil, url: String? = nil
+		_ kind: Kind, title: String, topic: String? = nil, parent: Entry? = nil, author: String? = nil, url: String? = nil,
+		cover: Int? = nil, chapters: [String] = []
 	) async -> Entry {
 		var meta = Meta()
 		meta.url = url
 		meta.author = author
+		meta.cover = cover
 		var title = title
 		if kind == .video, let url, let id = Paste.youtube(url) {
 			meta.youtube = id
@@ -223,8 +227,18 @@ final class Store: ObservableObject {
 			id: UUID().uuidString.lowercased(), kind: kind.id, parent: parent?.id,
 			topic: parent?.topic ?? (topic?.isEmpty == false ? topic : nil),
 			title: title.trimmingCharacters(in: .whitespacesAndNewlines), meta: meta,
-			position: parent.map { (chapters($0.id).map(\.position).max() ?? 0) + 1 } ?? 0, pending: true)
-		do { try await outbox.add(Capture(page: made)) } catch { problem = error.localizedDescription }
+			position: parent.map { (self.chapters($0.id).map(\.position).max() ?? 0) + 1 } ?? 0, pending: true)
+		do {
+			try await outbox.add(Capture(page: made))
+			for (i, name) in chapters.enumerated() {
+				// Each a moment later than the last, so they're sent after the book and in order.
+				try await outbox.add(
+					Capture(
+						page: Entry(
+							id: UUID().uuidString.lowercased(), kind: Kind.chapter.id, parent: made.id, topic: made.topic, title: name,
+							position: i + 1, date: made.date.addingTimeInterval(Double(i + 1) / 1000), pending: true)))
+			}
+		} catch { problem = error.localizedDescription }
 		await show()
 		Task { await sync() }
 		return made

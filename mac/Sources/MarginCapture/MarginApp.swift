@@ -62,7 +62,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		NSApp.servicesProvider = self
 		NSUpdateDynamicServices()
 	}
-	func applicationDidBecomeActive(_ note: Notification) { Task { await Store.shared.sync() } }
+	func applicationDidBecomeActive(_ note: Notification) {
+		Lock.shared.returned()
+		Task {
+			if NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) { await Lock.shared.greet() }
+			await Store.shared.sync()
+		}
+	}
+	func applicationDidResignActive(_ note: Notification) { Lock.shared.left() }
 	/// Closing the window leaves the shortcuts working from the menu bar.
 	func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
 
@@ -79,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		add("Open \(Store.name)", #selector(openWindow))
 		menu.addItem(.separator())
 		menu.addItem(.sectionHeader(title: store.page == nil ? "Not capturing" : "Capturing to"))
-		for page in store.recent { add(page.title, #selector(switchPage(_:)), page, on: page.id == store.page?.id) }
+		for page in store.recent where !Lock.shared.locked { add(page.title, #selector(switchPage(_:)), page, on: page.id == store.page?.id) }
 		if store.page != nil { add("Stop Capturing", #selector(stop)) }
 		add("Save What I Copy", #selector(toggleCopies), on: store.copies)
 		menu.addItem(.separator())
