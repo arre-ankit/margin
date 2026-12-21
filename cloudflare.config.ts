@@ -1,0 +1,43 @@
+import { bindings, defineConfig } from "cf/config";
+import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+
+// Filled in once by `cf d1 create interview-prep` (see README). Local data uses its own id.
+const DATABASE_ID = "6bcfaee3-510e-416b-a5ab-4de1f878bea5";
+const LOCAL_DATABASE_ID = "00000000-0000-4000-8000-000000000001";
+
+export default defineConfig(({ mode }) => {
+	// Workers AI and Vectorize only exist in the cloud. Locally the app falls back to
+	// keyword search, so it runs without signing in. `npm run dev:ai` turns them on.
+	const ai = mode === "production" || mode === "ai";
+	return {
+		worker: {
+			name: "interview-prep",
+			compatibilityDate: "2026-12-16",
+			entrypoint,
+			// One address only. Face ID is tied to it, so extra preview addresses stay off.
+			workersDev: true,
+			previewUrls: false,
+			assets: { notFoundHandling: "single-page-application", runWorkerFirst: ["/api/*"] },
+			observability: {
+				enabled: true,
+				logs: { enabled: true },
+				traces: { enabled: true, headSamplingRate: 0.05 },
+				issues: { enabled: true },
+			},
+			env: {
+				DB: bindings.d1({
+					name: "interview-prep",
+					...(mode === "production"
+						? DATABASE_ID && { id: DATABASE_ID }
+						: { id: LOCAL_DATABASE_ID }),
+				}),
+				FILES: bindings.r2({ name: "interview-prep-files" }),
+				// `cf dev --mode locked` tries the lock screen locally, with APP_PASSCODE in .env.locked.
+				APP_PASSCODE: (mode === "production" || mode === "locked") && bindings.secret(),
+				AI: ai && bindings.ai({ dev: { remote: true } }),
+				VECTORS:
+					ai && bindings.vectorize({ name: "interview-prep-entries", dev: { remote: true } }),
+			},
+		},
+	};
+});
