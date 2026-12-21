@@ -1,0 +1,697 @@
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import {
+	create,
+	createWithFile,
+	fileUrl,
+	link,
+	patch,
+	remove,
+	unlink,
+	upload,
+	useApi,
+} from "./api.ts";
+import type { Anchor, Entry, EntryPage } from "./api.ts";
+import { A, go } from "./router.tsx";
+import {
+	Composer,
+	DeleteButton,
+	KIND_LABEL,
+	LinkPicker,
+	LinkText,
+	nameOf,
+	pathOf,
+	SnippetCard,
+	clock,
+} from "./snippets.tsx";
+
+// The PDF engine is large, so it only loads when a PDF is opened.
+const PdfReader = lazy(() => import("./pdf.tsx").then((m) => ({ default: m.PdfReader })));
+
+const STAGES = [
+	{
+		id: "first",
+		label: "First try",
+		hint: "What did you write before looking anything up?",
+		mode: "code",
+	},
+	{
+		id: "thinking",
+		label: "How I thought",
+		hint: "Where did you start, what did you rule out, and why?",
+		mode: "text",
+	},
+	{
+		id: "solution",
+		label: "Solution",
+		hint: "The version you'd write in an interview",
+		mode: "code",
+	},
+	{
+		id: "notes",
+		label: "Notes",
+		hint: "The pattern, the complexity, what to remember",
+		mode: "text",
+	},
+] as const;
+
+export function EntryView({
+	id,
+	note,
+	onPeek,
+}: {
+	id: string;
+	note: string | null;
+	onPeek: (id: string) => void;
+}) {
+	const { data, error } = useApi<EntryPage>(`/entries/${id}`, true);
+	const book = data?.trail.find((t) => t.kind === "book");
+	const [reading, setReading] = useState(false);
+	const [target, setTarget] = useState<{ anchor: Anchor; id?: string; key: number } | null>(null);
+	const [focus, setFocus] = useState(note);
+	const seek = useRef<(t: number) => void>(undefined);
+	const now = useRef<() => number>(() => 0);
+
+	const loaded = Boolean(data);
+	useEffect(() => {
+		setFocus(note);
+		const anchor = data?.snippets.find((s) => s.id === note)?.meta.anchor;
+		if (note && anchor) {
+			setReading(true);
+			setTarget({ anchor, id: note, key: Date.now() });
+		}
+		// Only when arriving at a note, not on every refresh of the data.
+		// oxlint-disable-next-line react-hooks/exhaustive-deps
+	}, [note, loaded]);
+
+	const inkIds = useRef(new Map<number, string>());
+	const onInk = useCallback(
+		async (page: number, strokes: Entry["meta"]["strokes"], height: number) => {
+			const known =
+				inkIds.current.get(page) ??
+				data?.snippets.find((s) => s.meta.type === "ink" && s.meta.anchor?.page === page)?.id;
+			if (known && !strokes?.length) {
+				inkIds.current.delete(page);
+				await remove(known);
+			} else if (known) {
+				await patch(known, { meta: { strokes: strokes!, height } });
+			} else if (strokes?.length) {
+				const saved = await create({
+					kind: "snippet",
+					parent_id: id,
+					meta: { type: "ink", anchor: { page }, strokes, height },
+				});
+				inkIds.current.set(page, saved.id);
+			}
+		},
+		[data, id],
+	);
+
+	if (error) {
+		return <p className="error">{error}</p>;
+	}
+	if (!data) {
+		return null;
+	}
+	const { entry, trail, chapters, snippets, links } = data;
+	const own = fileUrl(entry, "pdf");
+	const pdf = own ?? (book && fileUrl(book, "pdf"));
+	const showPdf = Boolean(pdf) && (entry.kind !== "book" || reading);
+	const showAnchor = (e: Entry) => {
+		setReading(true);
+		setTarget({ anchor: e.meta.anchor!, id: e.id, key: Date.now() });
+	};
+	const card = (s: Entry) => (
+		<SnippetCard
+			key={s.id}
+			e={s}
+			focused={focus === s.id}
+			onAnchor={pdf ? showAnchor : undefined}
+			onTime={entry.kind === "video" ? (t) => seek.current?.(t) : undefined}
+		/>
+	);
+	const pane: ReactNode = showPdf ? (
+		<Suspense fallback={<section className="reader" />}>
+			<PdfReader
+				url={pdf!}
+				startPage={own ? 1 : (entry.meta.startPage ?? 1)}
+				snippets={snippets}
+				target={target}
+				onMark={(mark) => setFocus(mark)}
+				onInk={onInk}
+				onQuote={async (text, anchor) => {
+					const saved = await create({
+						kind: "snippet",
+						parent_id: id,
+						extra: text,
+						meta: { type: "quote", anchor },
+					});
+					setFocus(saved.id);
+				}}
+				onClip={async (image, anchor) => {
+					const saved = await createWithFile(
+						{ kind: "snippet", parent_id: id, meta: { type: "image", anchor } },
+						image,
+						`page-${anchor.page}.png`,
+					);
+					setFocus(saved.id);
+				}}
+			/>
+		</Suspense>
+	) : entry.kind === "video" && entry.meta.youtube ? (
+		<Player id={entry.meta.youtube} title={entry.title} seek={seek} now={now} />
+	) : null;
+
+	return (
+		<div className={pane ? "entry split" : "entry"}>
+			{pane && (
+				<div className={`pane pane-${entry.kind === "video" ? "video" : "pdf"}`}>{pane}</div>
+			)}
+			<div className="notes">
+				<Heading entry={entry} trail={trail} />
+				{entry.kind === "book" && (
+					<Chapters
+						book={entry}
+						chapters={chapters}
+						reading={reading}
+						onRead={() => setReading(!reading)}
+					/>
+				)}
+				{entry.kind === "chapter" && <PdfControl entry={entry} inherited={!own && Boolean(pdf)} />}
+				{entry.kind === "problem" ? (
+					STAGES.map((stage) => (
+						<section key={stage.id} className="stage-block">
+							<h2>{stage.label}</h2>
+							{snippets.filter((s) => (s.meta.stage ?? "notes") === stage.id).map(card)}
+							<Composer
+								parentId={id}
+								start={stage.mode}
+								placeholder={stage.hint}
+								meta={() => ({ stage: stage.id })}
+							/>
+						</section>
+					))
+				) : (
+					<section>
+						{entry.kind === "book" && <h2>Notes on the whole book</h2>}
+						<Composer
+							parentId={id}
+							placeholder={
+								entry.kind === "video"
+									? "Write a note. It keeps the moment you're at."
+									: "Write, or paste a link or picture"
+							}
+							meta={() => (entry.kind === "video" ? { t: Math.floor(now.current()) } : {})}
+						/>
+						<div className="stack">
+							{[...snippets]
+								.sort((a, b) =>
+									entry.kind === "video"
+										? (a.meta.t ?? 0) - (b.meta.t ?? 0)
+										: (a.meta.anchor?.page ?? 0) - (b.meta.anchor?.page ?? 0) ||
+											b.created_at - a.created_at,
+								)
+								.map(card)}
+						</div>
+					</section>
+				)}
+				<Connections entry={entry} links={links} onPeek={onPeek} />
+			</div>
+		</div>
+	);
+}
+
+function Heading({ entry, trail }: { entry: Entry; trail: Array<Entry> }) {
+	const [editing, setEditing] = useState(false);
+	const [error, setError] = useState("");
+	const topics = useApi<Array<{ name: string }>>(editing ? "/topics" : null);
+	const top = !entry.parent_id;
+	return (
+		<header className="heading">
+			<p className="trail">
+				{trail.map((t) => (
+					<A key={t.id} href={pathOf(t)}>
+						{nameOf(t)}
+					</A>
+				))}
+				{top && entry.topic && <A href={`/t/${encodeURIComponent(entry.topic)}`}>{entry.topic}</A>}
+			</p>
+			{editing ? (
+				<form
+					className="edit-heading"
+					onSubmit={(e) => {
+						e.preventDefault();
+						const form = new FormData(e.currentTarget);
+						const page = Number(form.get("page"));
+						patch(entry.id, {
+							title: String(form.get("title")),
+							...(top && { topic: String(form.get("topic")) }),
+							...(entry.kind === "chapter" &&
+								page > 0 && { meta: { startPage: Math.floor(page) } }),
+						}).then(
+							() => setEditing(false),
+							(error_: Error) => setError(error_.message),
+						);
+					}}
+				>
+					<label>
+						Title
+						<input name="title" defaultValue={entry.title} required autoFocus />
+					</label>
+					{top && (
+						<label>
+							Topic
+							<input name="topic" list="edit-topics" defaultValue={entry.topic ?? ""} />
+							<datalist id="edit-topics">
+								{topics.data?.map((t) => (
+									<option key={t.name} value={t.name} />
+								))}
+							</datalist>
+						</label>
+					)}
+					{entry.kind === "chapter" && (
+						<label>
+							Starts on page of the book’s PDF
+							<input name="page" type="number" min={1} defaultValue={entry.meta.startPage ?? ""} />
+						</label>
+					)}
+					{error && <p className="error">{error}</p>}
+					<div className="row">
+						<DeleteButton
+							label={`Delete ${KIND_LABEL[entry.kind].toLowerCase()}`}
+							onDelete={() =>
+								remove(entry.id).then(
+									() => go(entry.parent_id ? `/e/${entry.parent_id}` : "/", true),
+									(error_: Error) => setError(error_.message),
+								)
+							}
+						/>
+						<span className="grow" />
+						<button type="button" onClick={() => setEditing(false)}>
+							Cancel
+						</button>
+						<button type="submit" className="primary">
+							Save
+						</button>
+					</div>
+				</form>
+			) : (
+				<>
+					<h1>{nameOf(entry)}</h1>
+					<div className="row byline">
+						{entry.meta.author && <span>{entry.meta.author}</span>}
+						{entry.meta.url && /^https?:/.test(entry.meta.url) && (
+							<a href={entry.meta.url} target="_blank" rel="noreferrer">
+								Open original ↗
+							</a>
+						)}
+						<button type="button" onClick={() => setEditing(true)}>
+							Edit
+						</button>
+					</div>
+				</>
+			)}
+		</header>
+	);
+}
+
+type Found = Array<{ title: string; startPage: number }>;
+
+/** Attach or replace the PDF of a book or a chapter. */
+function PdfControl({ entry, inherited = false }: { entry: Entry; inherited?: boolean }) {
+	const input = useRef<HTMLInputElement>(null);
+	const [status, setStatus] = useState("");
+	const [error, setError] = useState("");
+	const has = entry.files.some((f) => f.role === "pdf");
+	const attach = async (file: File) => {
+		setError("");
+		if (file.size > 100 * 1024 * 1024) {
+			throw new Error("PDFs can be up to 100 MB. Try splitting or compressing it.");
+		}
+		setStatus("Uploading the PDF…");
+		await upload(entry.id, "pdf", new Blob([file], { type: "application/pdf" }), file.name);
+		if (entry.kind === "book") {
+			setStatus("Making a cover…");
+			// The PDF is already saved, so a failed cover isn't worth an error.
+			try {
+				const { openPdf, coverOf } = await import("./pdf.tsx");
+				const task = openPdf({ data: await file.arrayBuffer() });
+				const cover = await coverOf(await task.promise);
+				if (cover) {
+					await upload(entry.id, "media", cover, "cover.jpg");
+				}
+				await task.destroy();
+			} catch {
+				// Leave the typed cover in place.
+			}
+		}
+	};
+	return (
+		<div className="pdf-control">
+			<button type="button" disabled={Boolean(status)} onClick={() => input.current!.click()}>
+				{status ||
+					(has ? "Replace PDF" : inherited ? "Use a separate PDF for this chapter" : "Attach PDF")}
+			</button>
+			<input
+				ref={input}
+				type="file"
+				accept="application/pdf,.pdf"
+				hidden
+				onChange={(e) => {
+					const file = e.target.files?.[0];
+					e.target.value = "";
+					if (file) {
+						attach(file)
+							.catch((x: Error) => setError(x.message))
+							.finally(() => setStatus(""));
+					}
+				}}
+			/>
+			{error && <p className="error">{error}</p>}
+		</div>
+	);
+}
+
+function Chapters({
+	book,
+	chapters,
+	reading,
+	onRead,
+}: {
+	book: Entry;
+	chapters: Array<Entry>;
+	reading: boolean;
+	onRead: () => void;
+}) {
+	const [title, setTitle] = useState("");
+	const [error, setError] = useState("");
+	const [found, setFound] = useState<Found>([]);
+	const [busy, setBusy] = useState(false);
+	const pdf = fileUrl(book, "pdf");
+	const none = chapters.length === 0;
+	useEffect(() => {
+		setFound([]);
+		if (!pdf || !none) {
+			return;
+		}
+		let live = true;
+		void (async () => {
+			const { openPdf, chaptersOf } = await import("./pdf.tsx");
+			const task = openPdf({ url: pdf });
+			try {
+				const list = await chaptersOf(await task.promise);
+				if (live) {
+					setFound(list);
+				}
+			} finally {
+				await task.destroy();
+			}
+		})().catch(() => {});
+		return () => {
+			live = false;
+		};
+	}, [pdf, none]);
+	const add = (t: string, position: number, startPage?: number) =>
+		create({
+			kind: "chapter",
+			parent_id: book.id,
+			title: t,
+			position,
+			meta: startPage ? { startPage } : {},
+		});
+	return (
+		<section className="chapters">
+			<div className="row wrap">
+				<h2 className="grow">Chapters</h2>
+				{pdf && (
+					<button type="button" aria-pressed={reading} onClick={onRead}>
+						{reading ? "Close PDF" : "Read PDF"}
+					</button>
+				)}
+				<PdfControl entry={book} />
+			</div>
+			{found.length > 0 && none && (
+				<p className="offer">
+					This PDF lists {found.length} chapters.{" "}
+					<button
+						type="button"
+						disabled={busy}
+						onClick={() => {
+							setBusy(true);
+							(async () => {
+								for (const [i, f] of found.entries()) {
+									await add(f.title, i + 1, f.startPage);
+								}
+							})()
+								.catch((error_: Error) => setError(error_.message))
+								.finally(() => setBusy(false));
+						}}
+					>
+						{busy ? "Adding…" : "Add them all"}
+					</button>
+				</p>
+			)}
+			<ol>
+				{chapters.map((c) => (
+					<li key={c.id}>
+						<A href={pathOf(c)}>
+							<span className="grow">{nameOf(c)}</span>
+							<small>
+								{[
+									c.snippets && `${c.snippets} ${c.snippets === 1 ? "note" : "notes"}`,
+									c.meta.startPage && `p. ${c.meta.startPage}`,
+								]
+									.filter(Boolean)
+									.join(" · ")}
+							</small>
+						</A>
+					</li>
+				))}
+			</ol>
+			<form
+				className="row"
+				onSubmit={(e) => {
+					e.preventDefault();
+					if (!title.trim()) {
+						return;
+					}
+					add(title, chapters.length + 1).then(
+						() => setTitle(""),
+						(error_: Error) => setError(error_.message),
+					);
+				}}
+			>
+				<input
+					className="grow"
+					aria-label="New chapter"
+					placeholder="Add a chapter"
+					value={title}
+					onChange={(e) => setTitle(e.target.value)}
+				/>
+				{title && (
+					<button type="submit" className="primary">
+						Add
+					</button>
+				)}
+			</form>
+			{error && <p className="error">{error}</p>}
+		</section>
+	);
+}
+
+function Connections({
+	entry,
+	links,
+	onPeek,
+}: {
+	entry: Entry;
+	links: Array<Entry>;
+	onPeek: (id: string) => void;
+}) {
+	const [picking, setPicking] = useState(false);
+	const [error, setError] = useState("");
+	const related = useApi<Array<Entry>>(`/entries/${entry.id}/related`);
+	const fail = (x: Error) => setError(x.message);
+	const row = (e: Entry, action: ReactNode) => (
+		<li key={e.id}>
+			<A className="link-row" href={pathOf(e)}>
+				<LinkText e={e} />
+			</A>
+			<button
+				type="button"
+				onClick={() => onPeek(e.kind === "snippet" && e.parent_id ? e.parent_id : e.id)}
+			>
+				Read beside
+			</button>
+			{action}
+		</li>
+	);
+	return (
+		<section className="connections">
+			<div className="row">
+				<h2 className="grow">Linked</h2>
+				<button type="button" onClick={() => setPicking(true)}>
+					Link something
+				</button>
+			</div>
+			<ul className="links">
+				{links.map((e) =>
+					row(
+						e,
+						<button type="button" onClick={() => void unlink(e.via ?? entry.id, e.id).catch(fail)}>
+							Unlink
+						</button>,
+					),
+				)}
+			</ul>
+			{links.length === 0 && <p className="muted">Nothing linked yet.</p>}
+			{related.data && related.data.length > 0 && (
+				<>
+					<h3>Already in your library</h3>
+					<ul className="links related">
+						{related.data.map((e) =>
+							row(
+								e,
+								<button type="button" onClick={() => void link(entry.id, e.id).catch(fail)}>
+									Link
+								</button>,
+							),
+						)}
+					</ul>
+				</>
+			)}
+			{error && <p className="error">{error}</p>}
+			{picking && <LinkPicker entry={entry} onClose={() => setPicking(false)} />}
+		</section>
+	);
+}
+
+/** A linked entry opened next to the one you're working in. */
+export function Peek({ id, onClose }: { id: string; onClose: () => void }) {
+	const { data, error } = useApi<EntryPage>(`/entries/${id}`, true);
+	return (
+		<aside className="peek" aria-label="Reading beside">
+			<div className="row">
+				<span className="grow" />
+				{data && (
+					<A className="button" href={pathOf(data.entry)}>
+						Go there
+					</A>
+				)}
+				<button type="button" onClick={onClose}>
+					Close
+				</button>
+			</div>
+			{error && <p className="error">{error}</p>}
+			{data && (
+				<>
+					<p className="trail">
+						{data.trail.map((t) => (
+							<span key={t.id}>{nameOf(t)}</span>
+						))}
+					</p>
+					<h2>{nameOf(data.entry)}</h2>
+					{data.entry.kind === "snippet" && <SnippetCard e={data.entry} />}
+					{data.chapters.length > 0 && (
+						<ul className="links">
+							{data.chapters.map((c) => (
+								<li key={c.id}>
+									<A className="link-row" href={pathOf(c)}>
+										<LinkText e={c} />
+									</A>
+								</li>
+							))}
+						</ul>
+					)}
+					<div className="stack">
+						{data.snippets.map((s) => (
+							<SnippetCard key={s.id} e={s} origin={Boolean(s.meta.anchor)} />
+						))}
+					</div>
+					{!data.snippets.length && data.entry.kind !== "snippet" && (
+						<p className="muted">No notes here yet.</p>
+					)}
+				</>
+			)}
+		</aside>
+	);
+}
+
+type YT = {
+	Player: new (
+		el: HTMLElement,
+		o: { videoId: string; host: string; playerVars: Record<string, number> },
+	) => {
+		getCurrentTime?: () => number;
+		seekTo?: (t: number, ahead: boolean) => void;
+		destroy: () => void;
+	};
+};
+declare global {
+	interface Window {
+		YT?: YT;
+		onYouTubeIframeAPIReady?: () => void;
+	}
+}
+let loading: Promise<YT> | undefined;
+const loadYouTube = () =>
+	(loading ??= new Promise<YT>((ok, no) => {
+		window.onYouTubeIframeAPIReady = () => ok(window.YT!);
+		const script = document.createElement("script");
+		script.src = "https://www.youtube.com/iframe_api";
+		script.onerror = () => {
+			loading = undefined;
+			no(new Error("YouTube didn't load."));
+		};
+		document.head.append(script);
+	}));
+
+function Player({
+	id,
+	title,
+	seek,
+	now,
+}: {
+	id: string;
+	title: string;
+	seek: React.RefObject<((t: number) => void) | undefined>;
+	now: React.RefObject<() => number>;
+}) {
+	const holder = useRef<HTMLDivElement>(null);
+	const [time, setTime] = useState(0);
+	const [error, setError] = useState("");
+	useEffect(() => {
+		let player: InstanceType<YT["Player"]> | undefined;
+		let live = true;
+		const el = document.createElement("div");
+		holder.current!.replaceChildren(el);
+		loadYouTube().then(
+			(YT) => {
+				if (!live) {
+					return;
+				}
+				player = new YT.Player(el, {
+					videoId: id,
+					host: "https://www.youtube-nocookie.com",
+					playerVars: { rel: 0 },
+				});
+				now.current = () => player?.getCurrentTime?.() ?? 0;
+				seek.current = (t) => player?.seekTo?.(t, true);
+			},
+			(error_: Error) => setError(error_.message),
+		);
+		const tick = setInterval(() => setTime(now.current()), 1000);
+		return () => {
+			live = false;
+			clearInterval(tick);
+			player?.destroy();
+			now.current = () => 0;
+		};
+	}, [id, now, seek]);
+	return (
+		<section aria-label={title}>
+			<div ref={holder} className="player" />
+			<p className="muted">{error || `Notes you save now are marked ${clock(time)}.`}</p>
+		</section>
+	);
+}
