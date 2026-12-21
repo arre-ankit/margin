@@ -26,6 +26,8 @@ export type Meta = {
 	author?: string;
 	youtube?: string;
 	startPage?: number;
+	/** Open Library's number for the book's cover. */
+	cover?: number;
 	/** Where a Mac capture was taken. */
 	source?: { app?: string; title?: string; url?: string };
 };

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { answer, CLOSE, index, LOOSE, nearest, searchableText, transcribe } from "./ai.ts";
 import { login, logout, requireSession } from "./auth.ts";
+import { findBooks, findChapters } from "./books.ts";
 import {
 	addOptions,
 	addPasskey,
@@ -520,6 +521,25 @@ app.post("/ask", async (c) => {
 		answer: await answer(c.env, question.slice(0, 1000), notes),
 		sources: sources.map(shape),
 	});
+});
+
+app.get("/books", async (c) => {
+	const q = (c.req.query("q") ?? "").trim().slice(0, 200);
+	if (q.length < 3) {
+		return c.json([]);
+	}
+	const books = await findBooks(q);
+	return books
+		? c.json(books)
+		: bad(c, "Book search isn't answering. You can still type the details.");
+});
+app.get("/books/:key/chapters", async (c) => {
+	const key = c.req.param("key");
+	const title = (c.req.query("title") ?? "").slice(0, 300);
+	if (!/^OL\d+W$/.test(key) || !title) {
+		return bad(c, "Pick a book from the list.");
+	}
+	return c.json(await findChapters(key, title, (c.req.query("author") ?? "").slice(0, 200)));
 });
 
 /** YouTube shares a video's title without a key. Only ever called for youtube.com ids. */

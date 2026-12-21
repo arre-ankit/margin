@@ -915,7 +915,7 @@ dialog form {
 
 dialog {
 	width: min(480px, calc(100vw - 32px));
-	max-height: min(640px, calc(100dvh - 32px));
+	max-height: min(820px, calc(100dvh - 32px));
 	border: 0;
 	border-radius: 14px;
 	padding: 20px;
@@ -987,4 +987,26 @@ dialog > * + * {
 .trash {
 	max-width: 760px;
 	margin-top: 16px;
+}
+
+.books-found {
+	max-height: 260px;
+	overflow-y: auto;
+}
+.books-found .link-row {
+	gap: 12px;
+	padding: 6px 4px;
+}
+.books-found img,
+.no-cover {
+	flex: none;
+	width: 32px;
+	height: 44px;
+	object-fit: cover;
+	border-radius: 3px;
+	background: var(--sunk);
+}
+dialog textarea {
+	max-height: 220px;
+	font-weight: 400;
 }

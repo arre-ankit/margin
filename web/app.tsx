@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, create, useApi } from "./api.ts";
 import type { Entry, Kind } from "./api.ts";
+import { BookFields } from "./book-search.tsx";
+import { chapterLines } from "./chapters.ts";
 import { EntryView, Peek } from "./entry.tsx";
 import { A, go, useUrl } from "./router.tsx";
 import { Trash } from "./trash.tsx";
@@ -204,8 +206,16 @@ export function EntryTile({ e }: { e: Entry }) {
 	return (
 		<A href={pathOf(e)} className={`card tile tile-${e.kind}`}>
 			{e.kind === "book" &&
-				(cover ? (
-					<img src={`/api/files/${cover.id}`} alt="" loading="lazy" />
+				(cover || e.meta.cover ? (
+					<img
+						src={
+							cover
+								? `/api/files/${cover.id}`
+								: `https://covers.openlibrary.org/b/id/${Number(e.meta.cover)}-L.jpg`
+						}
+						alt=""
+						loading="lazy"
+					/>
 				) : (
 					<span className="plain-cover" aria-hidden="true">
 						{e.title}
@@ -431,6 +441,7 @@ function AddDialog({
 	const [error, setError] = useState("");
 	const topics = useApi<Array<Topic>>("/topics");
 	useEffect(() => ref.current!.showModal(), []);
+	const added = useRef<{ book: Entry; done: number } | null>(null);
 	const byUrl = kind === "video" || kind === "problem";
 	const submit = async (form: FormData) => {
 		const value = (k: string) => String(form.get(k) ?? "").trim();
@@ -454,7 +465,25 @@ function AddDialog({
 			throw new Error("Paste the video's YouTube link.");
 		}
 		const author = value("author");
-		return create({ kind, title: main, topic: chosen, meta: author ? { author } : {} });
+		const cover = Number(value("cover"));
+		// If adding a chapter fails, pressing Add again carries on instead of making a second book.
+		added.current ??= {
+			book: await create({
+				kind,
+				title: main,
+				topic: chosen,
+				meta: { ...(author && { author }), ...(cover && { cover }) },
+			}),
+			done: 0,
+		};
+		const { book } = added.current;
+		const chapters = kind === "book" ? chapterLines(value("chapters")) : [];
+		while (added.current.done < chapters.length) {
+			const i = added.current.done;
+			await create({ kind: "chapter", parent_id: book.id, title: chapters[i], position: i + 1 });
+			added.current.done = i + 1;
+		}
+		return book;
 	};
 	return (
 		<dialog ref={ref} onClose={onClose} aria-label="Add to your library">
@@ -486,20 +515,16 @@ function AddDialog({
 						</button>
 					))}
 				</div>
-				<label>
-					{kind === "book"
-						? "Title"
-						: kind === "video"
+				{kind === "book" ? (
+					<BookFields />
+				) : (
+					<label>
+						{kind === "video"
 							? "YouTube link"
 							: kind === "problem"
 								? "LeetCode link or name"
 								: "Name"}
-					<input name="main" required autoFocus key={kind} />
-				</label>
-				{kind === "book" && (
-					<label>
-						Author
-						<input name="author" />
+						<input name="main" required autoFocus key={kind} />
 					</label>
 				)}
 				<label>
