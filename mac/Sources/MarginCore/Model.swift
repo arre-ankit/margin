@@ -1,0 +1,179 @@
+import Foundation
+
+public struct Stroke: Codable, Hashable, Sendable {
+	public var points: [[Double]]
+	public var color: String
+	public var size: Double
+}
+
+public struct Source: Codable, Hashable, Sendable {
+	public var app: String?
+	public var title: String?
+	public var url: String?
+	public init(app: String? = nil, title: String? = nil, url: String? = nil) {
+		self.app = app
+		self.title = title
+		self.url = url
+	}
+}
+
+public struct Meta: Codable, Hashable, Sendable {
+	public struct Anchor: Codable, Hashable, Sendable { public var page: Int }
+	public var type: String?
+	public var anchor: Anchor?
+	public var strokes: [Stroke]?
+	public var t: Double?
+	public var stage: String?
+	public var language: String?
+	public var url: String?
+	public var html: String?
+	public var author: String?
+	public var youtube: String?
+	public var source: Source?
+	public init() {}
+}
+
+public struct FileInfo: Codable, Hashable, Sendable {
+	public var id: String
+	public var role: String
+}
+
+/// Anything in the library: a page, a book, a chapter, a video, a problem, or a snippet inside one.
+public struct Entry: Codable, Identifiable, Hashable, Sendable {
+	public var id: String
+	public var kind: String
+	public var parent_id: String?
+	public var topic: String?
+	public var title: String
+	public var body: String
+	public var extra: String
+	public var meta: Meta
+	public var position: Int
+	public var created_at: Double
+	public var files: [FileInfo]
+	/// Made on this Mac and not in Margin yet.
+	public var pending = false
+
+	enum CodingKeys: String, CodingKey {
+		case id, kind, parent_id, topic, title, body, extra, meta, position, created_at, files
+	}
+	public init(
+		id: String, kind: String, parent: String? = nil, topic: String? = nil, title: String = "", body: String = "",
+		extra: String = "", meta: Meta = Meta(), position: Int = 0, date: Date = Date(), pending: Bool = false
+	) {
+		self.id = id
+		self.kind = kind
+		parent_id = parent
+		self.topic = topic
+		self.title = title
+		self.body = body
+		self.extra = extra
+		self.meta = meta
+		self.position = position
+		created_at = date.timeIntervalSince1970 * 1000
+		files = []
+		self.pending = pending
+	}
+	public init(from decoder: Decoder) throws {
+		let c = try decoder.container(keyedBy: CodingKeys.self)
+		id = try c.decode(String.self, forKey: .id)
+		kind = try c.decode(String.self, forKey: .kind)
+		parent_id = try c.decodeIfPresent(String.self, forKey: .parent_id)
+		topic = try c.decodeIfPresent(String.self, forKey: .topic)
+		title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+		body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
+		extra = try c.decodeIfPresent(String.self, forKey: .extra) ?? ""
+		// Details written by a newer web app shouldn't stop the entry itself from showing.
+		meta = (try? c.decodeIfPresent(Meta.self, forKey: .meta)) ?? Meta()
+		position = try c.decodeIfPresent(Int.self, forKey: .position) ?? 0
+		created_at = try c.decodeIfPresent(Double.self, forKey: .created_at) ?? 0
+		files = (try? c.decodeIfPresent([FileInfo].self, forKey: .files)) ?? []
+	}
+
+	public var date: Date { Date(timeIntervalSince1970: created_at / 1000) }
+	public var isSnippet: Bool { kind == "snippet" }
+	public func file(_ role: String) -> String? { files.first { $0.role == role }?.id }
+	public var name: String {
+		if !title.isEmpty { return title }
+		let text = (body.isEmpty ? extra : body).replacingOccurrences(of: "\n", with: " ")
+			.trimmingCharacters(in: CharacterSet(charactersIn: "#*`>_ "))
+		if !text.isEmpty { return String(text.prefix(90)) }
+		switch meta.type {
+		case "image": return "Picture"
+		case "ink", "drawing": return "Drawing"
+		default: return "Untitled"
+		}
+	}
+}
+
+/// The page captures are being saved to.
+public struct Page: Codable, Hashable, Sendable {
+	public var id: String
+	public var title: String
+	/// What it sits in, if anything. (Named for the first version, which only knew books.)
+	public var book: String?
+	public init(id: String, title: String, book: String? = nil) {
+		self.id = id
+		self.title = title
+		self.book = book
+	}
+}
+
+/// The last copy of the library this Mac saw, so the app opens instantly and works offline.
+public struct Snapshot: Codable, Sendable {
+	public var server: String
+	public var entries: [Entry]
+	public var topics: [String]
+	public init(server: String, entries: [Entry] = [], topics: [String] = []) {
+		self.server = server
+		self.entries = entries
+		self.topics = topics
+	}
+	public static func load(_ file: URL, server: String) -> Snapshot {
+		guard let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(Snapshot.self, from: data),
+			saved.server == server
+		else { return Snapshot(server: server) }
+		return saved
+	}
+	public func save(_ file: URL) { try? JSONEncoder().encode(self).write(to: file, options: .atomic) }
+
+	/// Margin's copy, with whatever is still waiting on this Mac laid on top.
+	public static func merge(_ known: [Entry], waiting: [Capture]) -> [Entry] {
+		var all = known
+		var at = Dictionary(uniqueKeysWithValues: known.enumerated().map { ($1.id, $0) })
+		for capture in waiting {
+			// A screenshot's entry can reach Margin before its picture does.
+			if let index = at[capture.id] {
+				all[index].pending = true
+				continue
+			}
+			var entry = capture.entry
+			// Things take on the topic of whatever they sit in, as they do in Margin.
+			if let parent = entry.parent_id, let index = at[parent] { entry.topic = all[index].topic }
+			at[entry.id] = all.count
+			all.append(entry)
+		}
+		return all
+	}
+}
+
+public enum Paste {
+	public static func youtube(_ text: String) -> String? {
+		match(text, #"(?:youtube\.com/(?:watch\?(?:\S*&)?v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{11})"#)
+	}
+	public static func leetcode(_ text: String) -> String? {
+		match(text, #"leetcode\.com/problems/([\w-]+)"#)?.split(separator: "-").map(\.capitalized).joined(separator: " ")
+	}
+	public static func link(_ text: String) -> URL? {
+		let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard text.range(of: #"^https?://\S+$"#, options: .regularExpression) != nil else { return nil }
+		return URL(string: text)
+	}
+	private static func match(_ text: String, _ pattern: String) -> String? {
+		guard let regex = try? NSRegularExpression(pattern: pattern),
+			let hit = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+			let range = Range(hit.range(at: 1), in: text)
+		else { return nil }
+		return String(text[range])
+	}
+}

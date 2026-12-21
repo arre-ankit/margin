@@ -1,0 +1,158 @@
+import XCTest
+
+@testable import MarginCore
+
+/// Stands in for Margin: remembers what it was sent and can be told to fail.
+final class FakeMargin: URLProtocol {
+	nonisolated(unsafe) static var answer: (URLRequest) -> (Int, String)? = { _ in (200, "{}") }
+	nonisolated(unsafe) static var seen: [String] = []
+	nonisolated(unsafe) static var bodies: [String] = []
+	override class func canInit(with request: URLRequest) -> Bool { true }
+	override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+	override func stopLoading() {}
+	override func startLoading() {
+		Self.seen.append("\(request.httpMethod!) \(request.url!.path)")
+		if let stream = request.httpBodyStream {
+			stream.open()
+			var data = Data()
+			var buffer = [UInt8](repeating: 0, count: 4096)
+			while case let n = stream.read(&buffer, maxLength: 4096), n > 0 { data.append(buffer, count: n) }
+			Self.bodies.append(String(decoding: data, as: UTF8.self))
+		}
+		guard let (status, body) = Self.answer(request) else {
+			client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+			return
+		}
+		let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+		client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+		client?.urlProtocol(self, didLoad: Data(body.utf8))
+		client?.urlProtocolDidFinishLoading(self)
+	}
+}
+
+final class OutboxTests: XCTestCase {
+	var folder: URL!
+	var api: API!
+	let page = Page(id: "chapter-1", title: "Reliability", book: "DDIA")
+
+	override func setUp() {
+		folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		FakeMargin.seen = []
+		FakeMargin.bodies = []
+		FakeMargin.answer = { _ in (200, "{}") }
+		let config = URLSessionConfiguration.ephemeral
+		config.protocolClasses = [FakeMargin.self]
+		api = API(base: URL(string: "http://localhost:1")!, passcode: { "secret" }, session: URLSession(configuration: config))
+	}
+	override func tearDown() { try? FileManager.default.removeItem(at: folder) }
+
+	func testCaptureSurvivesBeingOfflineAndARestart() async throws {
+		let capture = Capture(kind: .quote, text: "Faults are not failures", page: page, source: nil)
+		FakeMargin.answer = { _ in nil }
+		let before = try Outbox(folder: folder)
+		try await before.add(capture)
+		let failed = await before.flush(api)
+		XCTAssertEqual(failed?.error, .offline)
+		XCTAssertEqual(failed?.waiting, 1)
+
+		FakeMargin.answer = { _ in (200, "{}") }
+		let after = try Outbox(folder: folder)
+		let sent = await after.flush(api)
+		XCTAssertEqual(sent?.sent.map(\.id), [capture.id])
+		XCTAssertEqual(sent?.waiting, 0)
+		XCTAssertTrue(FakeMargin.bodies.last!.contains("chapter-1"))
+	}
+
+	func testScreenshotIsKeptUntilThePictureItselfArrives() async throws {
+		let outbox = try Outbox(folder: folder)
+		try await outbox.add(Capture(kind: .image, text: "", page: page, source: nil), image: Data([1, 2, 3]))
+		FakeMargin.answer = { $0.httpMethod == "PUT" ? nil : (200, "{}") }
+		let half = await outbox.flush(api)
+		XCTAssertEqual(half?.waiting, 1)
+		FakeMargin.answer = { _ in (200, "{}") }
+		let done = await outbox.flush(api)
+		XCTAssertEqual(done?.sent.count, 1)
+	}
+
+	func testDeletedPageStillKeepsTheCapture() async throws {
+		let outbox = try Outbox(folder: folder)
+		try await outbox.add(Capture(kind: .quote, text: "x", page: page, source: nil))
+		FakeMargin.answer = { _ in
+			FakeMargin.bodies.last!.contains("chapter-1") ? (404, #"{"error":"gone"}"#) : (201, "{}")
+		}
+		let report = await outbox.flush(api)
+		XCTAssertEqual(report?.missing, ["chapter-1"])
+		XCTAssertEqual(report?.waiting, 0)
+	}
+
+	func testWrongAddressIsNotMistakenForADeletedPage() async throws {
+		let outbox = try Outbox(folder: folder)
+		try await outbox.add(Capture(kind: .quote, text: "x", page: page, source: nil))
+		FakeMargin.answer = { _ in (404, "<html>") }
+		let report = await outbox.flush(api)
+		XCTAssertEqual(report?.waiting, 1)
+	}
+
+	func testSignsInWhenLockedThenRetries() async throws {
+		FakeMargin.answer = { _ in
+			FakeMargin.seen.contains("POST /api/login") ? (200, "{}") : (401, #"{"error":"locked","code":"locked"}"#)
+		}
+		_ = try await api.send("/entries")
+		XCTAssertEqual(FakeMargin.seen, ["GET /api/entries", "POST /api/login", "GET /api/entries"])
+	}
+
+	func testAPageMadeOfflineArrivesBeforeWhatWasSavedToIt() async throws {
+		let outbox = try Outbox(folder: folder)
+		let made = Entry(id: "page-1", kind: "note", topic: "Evals", title: "LLM judges", date: Date(timeIntervalSinceNow: -5))
+		try await outbox.add(Capture(kind: .quote, text: "inside", page: Page(id: "page-1", title: "LLM judges")))
+		try await outbox.add(Capture(page: made))
+
+		let shown = Snapshot.merge([], waiting: await outbox.waiting())
+		XCTAssertEqual(shown.map(\.name), ["LLM judges", "inside"])
+		XCTAssertEqual(shown.last?.topic, "Evals")
+		XCTAssertTrue(shown.allSatisfy(\.pending))
+
+		let report = await outbox.flush(api)
+		XCTAssertEqual(report?.sent.count, 2)
+		XCTAssertTrue(FakeMargin.bodies[0].contains(#""kind":"note""#))
+		XCTAssertTrue(FakeMargin.bodies[1].contains(#""parent_id":"page-1""#))
+	}
+
+	func testCapturesQueuedByTheFirstVersionStillLoad() async throws {
+		let outbox = try Outbox(folder: folder)
+		let old = #"{"id":"a","kind":"quote","text":"kept","date":1,"page":{"id":"p","title":"T","book":"B"},"source":{"app":"Preview"}}"#
+		try Data(old.utf8).write(to: folder.appendingPathComponent("a.json"))
+		let waiting = await outbox.waiting()
+		XCTAssertEqual(waiting.first?.entry.extra, "kept")
+	}
+
+	func testLibraryPagesThroughAndSkipsWhatItCannotRead() async throws {
+		let row = { (n: Int) in #"{"id":"\#(n)","kind":"note","created_at":\#(n),"meta":{"anchor":"odd"}}"# }
+		FakeMargin.answer = { r in
+			if r.url!.path == "/api/topics" { return (200, #"[{"name":"DSA","count":0}]"#) }
+			if r.url!.query == "before=101" { return (200, "[\(row(100)),{\"broken\":1}]") }
+			return (200, "[" + (101...300).reversed().map(row).joined(separator: ",") + "]")
+		}
+		let library = try await api.library()
+		XCTAssertEqual(library.entries.count, 201)
+		XCTAssertEqual(library.topics, ["DSA"])
+	}
+
+	func testPastedLinks() {
+		XCTAssertEqual(Paste.youtube("https://www.youtube.com/watch?t=3&v=aqz-KE-bpKQ"), "aqz-KE-bpKQ")
+		XCTAssertEqual(Paste.leetcode("https://leetcode.com/problems/two-sum/"), "Two Sum")
+		XCTAssertNil(Paste.link("see https://example.com"))
+	}
+
+	func testCleaning() {
+		XCTAssertEqual(
+			Clean.quote("a scal-\nable system\ncopes with load\n\nNext point", fromPDF: true),
+			"a scalable system copes with load\n\nNext point")
+		XCTAssertEqual(Clean.quote("one\ntwo\n", fromPDF: false), "one\ntwo")
+		XCTAssertEqual(Clean.server("localhost:5173/e/1")?.absoluteString, "http://localhost:5173")
+		XCTAssertEqual(Clean.server("margin.example.com")?.absoluteString, "https://margin.example.com")
+		XCTAssertNil(Clean.server("http://margin.example.com"))
+		XCTAssertNil(Clean.server("http://localhost.evil.com"))
+		XCTAssertEqual(Clean.server("localhost.evil.com")?.scheme, "https")
+	}
+}

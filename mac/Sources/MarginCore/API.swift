@@ -1,0 +1,136 @@
+import Foundation
+
+public enum APIError: LocalizedError, Equatable {
+	case offline
+	case locked(String)
+	case gone
+	case refused(String)
+	case server(String)
+
+	public var errorDescription: String? {
+		switch self {
+		case .offline: "Can't reach Margin. Check the address in Settings, and that the app is running."
+		case .locked(let why): why
+		case .gone: "That page no longer exists."
+		case .refused(let why), .server(let why): why
+		}
+	}
+}
+
+public actor API {
+	private let base: URL
+	private let passcode: @Sendable () -> String?
+	private let session: URLSession
+
+	public init(base: URL, passcode: @escaping @Sendable () -> String?, session: URLSession? = nil) {
+		self.base = base
+		self.passcode = passcode
+		if let session {
+			self.session = session
+		} else {
+			let config = URLSessionConfiguration.default
+			config.timeoutIntervalForRequest = 20
+			config.requestCachePolicy = .reloadIgnoringLocalCacheData
+			self.session = URLSession(configuration: config)
+		}
+	}
+
+	private struct Failure: Decodable {
+		let error: String
+		let code: String?
+	}
+
+	private func once(_ path: String, _ method: String, _ body: Data?, _ type: String) async throws -> Data {
+		var request = URLRequest(url: URL(string: "/api" + path, relativeTo: base)!)
+		request.httpMethod = method
+		if let body {
+			request.httpBody = body
+			request.setValue(type, forHTTPHeaderField: "content-type")
+		}
+		let data: Data
+		let response: URLResponse
+		do {
+			(data, response) = try await session.data(for: request)
+		} catch {
+			throw APIError.offline
+		}
+		let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+		let failure = try? JSONDecoder().decode(Failure.self, from: data)
+		switch status {
+		case 200..<300: return data
+		case 401, 429, 503: throw APIError.locked(failure?.error ?? "Margin is locked.")
+		// Only Margin's own answer means the page is gone; anything else is a wrong address.
+		case 404 where failure != nil: throw APIError.gone
+		case 400, 413: throw APIError.refused(failure?.error ?? "Margin didn't accept that.")
+		default: throw APIError.server(failure?.error ?? "Margin answered with error \(status). Check the address in Settings.")
+		}
+	}
+
+	public func send(_ path: String, _ method: String = "GET", body: Data? = nil, type: String = "application/json")
+		async throws -> Data
+	{
+		do {
+			return try await once(path, method, body, type)
+		} catch APIError.locked(let why) {
+			guard let code = passcode(), !code.isEmpty else {
+				throw APIError.locked("Add your passcode in Settings.")
+			}
+			guard why != "Too many tries. Wait 15 minutes." else { throw APIError.locked(why) }
+			_ = try await once("/login", "POST", try JSONEncoder().encode(["passcode": code]), "application/json")
+			return try await once(path, method, body, type)
+		}
+	}
+
+	private struct Topic: Decodable { let name: String }
+	private struct Loose: Decodable {
+		let entry: Entry?
+		init(from decoder: Decoder) throws { entry = try? Entry(from: decoder) }
+	}
+
+	/// The whole library, newest first. Margin hands it out 200 entries at a time.
+	public func library() async throws -> (entries: [Entry], topics: [String]) {
+		async let names = JSONDecoder().decode([Topic].self, from: send("/topics")).map(\.name)
+		var all: [Entry] = []
+		var seen: Set<String> = []
+		var before = ""
+		while true {
+			let rows = try await JSONDecoder().decode([Loose].self, from: send("/entries" + before))
+			let entries = rows.compactMap(\.entry)
+			let fresh = entries.filter { seen.insert($0.id).inserted }
+			all += fresh
+			guard rows.count >= 200, let last = entries.last, !fresh.isEmpty else { break }
+			before = "?before=\(Int(last.created_at))"
+		}
+		return (all, try await names)
+	}
+
+	public func edit(_ id: String, _ fields: [String: Any]) async throws {
+		_ = try await send("/entries/\(id)", "PATCH", body: JSONSerialization.data(withJSONObject: fields))
+	}
+	public func delete(_ id: String) async throws { _ = try await send("/entries/\(id)", "DELETE") }
+
+	private struct Detail: Decodable { let links: [Link] }
+	public struct Link: Decodable, Sendable {
+		public let id: String
+		/// The note inside this page that the link was made on, if it wasn't the page itself.
+		public let via: String?
+	}
+	/// What's linked to an entry, and what looks related but isn't linked yet.
+	public func connections(_ id: String) async throws -> (linked: [Link], related: [Entry]) {
+		async let detail = JSONDecoder().decode(Detail.self, from: send("/entries/\(id)"))
+		async let near = JSONDecoder().decode([Loose].self, from: send("/entries/\(id)/related"))
+		return try await (detail.links, near.compactMap(\.entry))
+	}
+	public func link(_ a: String, _ b: String) async throws {
+		_ = try await send("/links", "POST", body: JSONEncoder().encode(["a": a, "b": b]))
+	}
+	public func unlink(_ a: String, _ b: String) async throws { _ = try await send("/links/\(a)/\(b)", "DELETE") }
+
+	private struct Video: Decodable { let title: String, author: String }
+	public func video(_ id: String) async -> (title: String, author: String)? {
+		guard let data = try? await send("/youtube/\(id)"), let v = try? JSONDecoder().decode(Video.self, from: data) else {
+			return nil
+		}
+		return (v.title, v.author)
+	}
+}
