@@ -352,15 +352,16 @@ struct LeafView: View {
 
 	@ViewBuilder private var middle: some View {
 		VStack(alignment: .leading, spacing: 10) {
-			if type == "quote" {
+			if type == "quote", let shape = e.shape {
+				RichText(shape, size: 18, serif: true)
+			} else if type == "quote" {
 				let key = e.meta.key == true
 				Text(e.extra).font(Look.book(key ? 27 : 19, key ? .medium : .regular)).lineSpacing(key ? 5 : 7).textSelection(.enabled)
 					.fixedSize(horizontal: false, vertical: true).frame(maxWidth: 620, alignment: .leading)
 			} else if isOwn && editing {
 				editor
 			} else if type == "text" {
-				Text(rich(e.body)).font(.system(size: 16)).lineSpacing(5).textSelection(.enabled)
-					.fixedSize(horizontal: false, vertical: true).frame(maxWidth: 620, alignment: .leading)
+				RichText(e.body, size: 16).frame(maxWidth: 620, alignment: .leading)
 			} else {
 				NoteBody(e: e, large: true, showing: $showing)
 			}
@@ -374,8 +375,7 @@ struct LeafView: View {
 		} else if editing {
 			editor
 		} else if !e.body.isEmpty {
-			Text(rich(e.body)).font(.system(size: 14)).lineSpacing(3).foregroundStyle(Look.pen).textSelection(.enabled)
-				.fixedSize(horizontal: false, vertical: true)
+			RichText(e.body).foregroundStyle(Look.pen)
 		} else if !e.pending {
 			Button(Words.ownWords, action: edit).buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(.secondary)
 				.opacity(hovering ? 1 : 0)
@@ -400,7 +400,7 @@ struct LeafView: View {
 	}
 	private var controls: some View {
 		HStack(spacing: 2) {
-			if type == "quote" {
+			if type == "quote" && e.shape == nil {
 				Button(Words.keyIdea) { Task { await store.edit(e, ["meta": ["key": e.meta.key != true]]) } }
 					.foregroundStyle(e.meta.key == true ? AnyShapeStyle(Look.pen) : AnyShapeStyle(.secondary))
 			}
@@ -565,7 +565,9 @@ struct SnippetCard: View {
 	}
 
 	@ViewBuilder private var main: some View {
-		if e.meta.type == "quote" {
+		if e.meta.type == "quote", let shape = e.shape {
+			RichText(shape, size: 15, serif: true)
+		} else if e.meta.type == "quote" {
 			Text(e.extra).font(Look.book(16, .regular)).lineSpacing(5).textSelection(.enabled)
 		} else if e.meta.type != "code" || !editing {
 			NoteBody(e: e, showing: $showing)
@@ -574,7 +576,7 @@ struct SnippetCard: View {
 	}
 	@ViewBuilder private var words: some View {
 		if !e.body.isEmpty && !editing {
-			Text(rich(e.body)).font(.system(size: 14)).lineSpacing(3).textSelection(.enabled)
+			RichText(e.body)
 				.foregroundStyle(e.meta.type == "text" || e.meta.type == nil ? Color.primary : Look.pen)
 		}
 	}

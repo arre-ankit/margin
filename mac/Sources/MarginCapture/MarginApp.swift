@@ -114,6 +114,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 	/// Right-click › Services › Save to Margin. macOS hands over the text itself, so this needs no permission.
 	@objc func saveToMargin(_ board: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
 		guard let text = board.string(forType: .string), !text.isEmpty else { return }
-		Actions.save(text: text, app: Grabber.front?.bundleIdentifier, source: Grabber.source())
+		Actions.save(text: text, html: Grabber.formatted(board), app: Grabber.front?.bundleIdentifier, source: Grabber.source())
 	}
 }

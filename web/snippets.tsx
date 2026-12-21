@@ -15,6 +15,7 @@ import {
 } from "./api.ts";
 import type { Entry, Kind, Meta } from "./api.ts";
 import { DrawPad, InkPreview, toPng } from "./ink.tsx";
+import { markdownFrom, tableFromTabs } from "./rich.ts";
 import { A } from "./router.tsx";
 import { KINDS, WORDS } from "./words.ts";
 
@@ -40,7 +41,12 @@ export function nameOf(e: Entry): string {
 	if (e.title) {
 		return e.title;
 	}
-	const text = (e.body || e.extra).replaceAll(/[#*`>_]/g, "").trim();
+	const text = (e.body || e.extra)
+		.replaceAll(/^[|\s:-]+$|^\s*(?:\||#+ |```\w*)/gm, "")
+		.replaceAll(/\s*(?:(?<!\\)\||\t)\s*/g, " · ")
+		.replaceAll(/\\(?=[\\`*[\]<|_.)#+>-])/g, "")
+		.replaceAll(/[#*`>_]/g, "")
+		.replaceAll(/^[\s·]+|[\s·]+$/g, "");
 	if (text) {
 		return text.length > 90 ? `${text.slice(0, 90)}…` : text;
 	}
@@ -67,6 +73,18 @@ export function Markdown({ text }: { text: string }) {
 		[text],
 	);
 	return <div className="md" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+/** What was kept from somewhere else. Tables and lists keep their shape, even ones first saved as plain text. */
+export function Quote({ e }: { e: Entry }) {
+	const shape = e.meta.rich ? e.extra : tableFromTabs(e.extra);
+	return shape ? (
+		<blockquote className="rich">
+			<Markdown text={shape} />
+		</blockquote>
+	) : (
+		<blockquote>{e.extra}</blockquote>
+	);
 }
 
 export const youtubeId = (url: string) =>
@@ -279,7 +297,19 @@ export function Composer({
 				onChange={(e) => setText(e.target.value)}
 				onPaste={(e) => {
 					const file = e.clipboardData.files[0];
-					if (!file) {
+					const plain = e.clipboardData.getData("text/plain");
+					// Copying a table can put a picture of it on the clipboard too. The table itself is better.
+					const shaped =
+						mode === "text" && plain && !oneUrl(plain)
+							? (markdownFrom(e.clipboardData.getData("text/html")) ?? tableFromTabs(plain))
+							: null;
+					if (shaped) {
+						e.preventDefault();
+						// Goes in as typing would, so undo works.
+						document.execCommand("insertText", false, shaped);
+						return;
+					}
+					if (!file || plain) {
 						return;
 					}
 					e.preventDefault();
@@ -382,7 +412,7 @@ export function SnippetBody({ e }: { e: Entry }) {
 	const href = url && safeUrl(url);
 	let main: ReactNode = null;
 	if (type === "quote") {
-		main = <blockquote>{e.extra}</blockquote>;
+		main = <Quote e={e} />;
 	} else if (type === "code") {
 		return (
 			<figure className="code">

@@ -36,7 +36,7 @@ cat > "$app/Contents/Info.plist" <<P
 		<key>NSMenuItem</key><dict><key>default</key><string>Save to $1</string></dict>
 		<key>NSMessage</key><string>saveToMargin</string>
 		<key>NSPortName</key><string>$1</string>
-		<key>NSSendTypes</key><array><string>public.utf8-plain-text</string></array>
+		<key>NSSendTypes</key><array><string>public.utf8-plain-text</string><string>public.html</string></array>
 	</dict></array>
 </dict></plist>
 P

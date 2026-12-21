@@ -34,6 +34,8 @@ public struct Meta: Codable, Hashable, Sendable {
 	public var source: Source?
 	/// A highlight worth remembering above the rest.
 	public var key: Bool?
+	/// The highlight is Markdown, because it was copied with tables, lists or other formatting.
+	public var rich: Bool?
 	public init() {}
 }
 
@@ -95,13 +97,19 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
 	}
 
 	public var date: Date { Date(timeIntervalSince1970: created_at / 1000) }
+	/// The highlight as Markdown, if it has a shape worth drawing. Tables saved as plain text count too.
+	public var shape: String? { meta.rich == true ? extra : Rich.table(tabs: extra) }
 	public var isSnippet: Bool { kind == "snippet" }
 	public func file(_ role: String) -> String? { files.first { $0.role == role }?.id }
 	public var name: String {
 		if !title.isEmpty { return title }
-		let text = (body.isEmpty ? extra : body).replacingOccurrences(of: "\n", with: " ")
+		let text = (body.isEmpty ? extra : body)
+			.replacingOccurrences(of: #"(?m)^[|\s:-]+$|^\s*(?:\||#+ |```\w*)"#, with: "", options: .regularExpression)
+			.replacingOccurrences(of: #"\s*(?:(?<!\\)\||\t)\s*"#, with: " · ", options: .regularExpression)
+			.replacingOccurrences(of: #"\\([\\`*\[\]<|_.)#+>-])"#, with: "$1", options: .regularExpression)
+			.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
 			.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
-			.trimmingCharacters(in: CharacterSet(charactersIn: "#*>_ "))
+			.trimmingCharacters(in: CharacterSet(charactersIn: "#*>_ ·"))
 		if !text.isEmpty { return String(text.prefix(90)) }
 		switch meta.type {
 		case "image": return "Picture"

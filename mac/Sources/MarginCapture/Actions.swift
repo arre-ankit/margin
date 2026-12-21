@@ -51,20 +51,39 @@ enum Actions {
 		}
 		let source = Grabber.source()
 		let app = Grabber.front?.bundleIdentifier
-		guard let text = await Grabber.selectedText() else {
+		guard let found = await Grabber.selection() else {
 			return Toast.show("Nothing selected", "Select some text first, or take a screenshot.", bad: true)
 		}
-		save(text: text, app: app, source: source)
+		save(text: found.text, html: found.html, app: app, source: source)
 	}
-	static func save(text raw: String, app: String?, source: Source) {
-		let code = Clean.isEditor(app)
+	static func save(text raw: String, html: String? = nil, app: String?, source: Source) {
 		let pdf =
 			app == "com.apple.Preview" || app?.hasPrefix("com.adobe.") == true
 			|| source.title?.lowercased().hasSuffix(".pdf") == true
-		let text = String((code ? raw : Clean.quote(raw, fromPDF: pdf)).prefix(20_000))
+		// Pages in a PDF are only made to look like tables and headings, so their formatting misleads.
+		let shaped = Clean.isEditor(app) || pdf ? nil : html.flatMap(Rich.markdown) ?? Rich.table(tabs: raw)
 		withPage { page in
-			Task { await Store.shared.save(Capture(kind: code ? .code : .quote, text: text, page: page, source: source)) }
+			var capture: Capture
+			if Clean.isEditor(app) {
+				capture = Capture(kind: .code, text: short(raw), page: page, source: source)
+			} else if let shaped {
+				let blocks = Rich.read(shaped)
+				if blocks.count == 1, case .code(let language, let code) = blocks[0] {
+					capture = Capture(kind: .code, text: short(code), page: page, source: source, language: language.isEmpty ? nil : language)
+				} else {
+					capture = Capture(kind: .quote, text: short(shaped), page: page, source: source, rich: true)
+				}
+			} else {
+				capture = Capture(kind: .quote, text: short(Clean.quote(raw, fromPDF: pdf)), page: page, source: source)
+			}
+			Task { await Store.shared.save(capture) }
 		}
+	}
+	/// Margin keeps up to 20,000 characters of a highlight. Cut between lines, so a table never ends mid-row.
+	private static func short(_ text: String) -> String {
+		guard text.count > 20_000 else { return text }
+		let cut = text.prefix(20_000)
+		return String(cut.lastIndex(of: "\n").map { cut[..<$0] } ?? cut)
 	}
 
 	private static func shot(markup: Bool) async {

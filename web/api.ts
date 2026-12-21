@@ -28,6 +28,8 @@ export type Meta = {
 	startPage?: number;
 	/** A highlight worth remembering above the rest. */
 	key?: boolean;
+	/** The highlight is Markdown: it was copied with tables, lists or other formatting. */
+	rich?: boolean;
 	/** Open Library's number for the book's cover. */
 	cover?: number;
 	/** Where a Mac capture was taken. */

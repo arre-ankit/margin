@@ -14,10 +14,11 @@ public struct Capture: Codable, Equatable, Sendable {
 	public var stage: String?
 	public var url: String?
 	public var language: String?
+	public var rich: Bool?
 
 	public init(
 		kind: Kind, text: String, page: Page?, source: Source? = nil, stage: String? = nil, url: String? = nil,
-		language: String? = nil
+		language: String? = nil, rich: Bool? = nil
 	) {
 		id = UUID().uuidString.lowercased()
 		self.kind = kind
@@ -27,6 +28,7 @@ public struct Capture: Codable, Equatable, Sendable {
 		self.stage = stage
 		self.url = url
 		self.language = language
+		self.rich = rich
 		date = Date()
 	}
 	public init(page entry: Entry) {
@@ -49,6 +51,7 @@ public struct Capture: Codable, Equatable, Sendable {
 		meta.source = source
 		meta.stage = stage
 		meta.url = url
+		meta.rich = rich
 		if kind == .code { meta.language = language ?? "Other" }
 		// A highlight is someone else's words, so it goes in `extra`; `body` is for your own.
 		return Entry(

@@ -29,7 +29,14 @@ enum Grabber {
 		return source
 	}
 
-	static func selectedText() async -> String? {
+	/// The words, and the formatted copy of them if the app offers one.
+	struct Selection {
+		var text: String
+		var html: String?
+	}
+
+	static func selection() async -> Selection? {
+		var words: String?
 		if let app = front {
 			let element = AXUIElementCreateApplication(app.processIdentifier)
 			AXUIElementSetMessagingTimeout(element, 0.4)
@@ -37,14 +44,18 @@ enum Grabber {
 				let text = read(focused as! AXUIElement, kAXSelectedTextAttribute) as? String,
 				!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 			{
-				return text
+				// Code needs no formatting, and with nothing selected some editors copy the whole line.
+				if Clean.isEditor(app.bundleIdentifier) { return Selection(text: text) }
+				words = text
 			}
 		}
-		return await copied()
+		// Asking for the selection directly only ever gives plain words, so copying comes first.
+		if let copied = await copied() { return copied }
+		return words.map { Selection(text: $0) }
 	}
 
 	/// Many apps don't share their selection, so press ⌘C for the user and then put their clipboard back.
-	private static func copied() async -> String? {
+	private static func copied() async -> Selection? {
 		busy = true
 		defer {
 			Clipboard.shared.skipCurrent()
@@ -77,12 +88,24 @@ enum Grabber {
 		let ours = board.changeCount
 		try? await Task.sleep(for: .milliseconds(30))
 		let text = board.string(forType: .string)
+		let html = formatted(board)
 		// If something else was copied in the meantime, that's now the user's clipboard.
 		if board.changeCount == ours {
 			board.clearContents()
 			if !saved.isEmpty { board.writeObjects(saved) }
 		}
-		return text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? text : nil
+		guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+		return Selection(text: text, html: html)
+	}
+
+	/// Browsers and chat apps put HTML on the clipboard. Notes, Pages and Word may only offer rich text.
+	static func formatted(_ board: NSPasteboard) -> String? {
+		if let html = board.string(forType: .html) { return html }
+		guard let rtf = board.data(forType: .rtf), rtf.count < 2_000_000, let text = NSAttributedString(rtf: rtf, documentAttributes: nil),
+			let data = try? text.data(
+				from: NSRange(location: 0, length: text.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.html])
+		else { return nil }
+		return String(data: data, encoding: .utf8)
 	}
 
 	/// macOS's own crosshair: drag an area, or press Space to pick a window. Nil if cancelled.

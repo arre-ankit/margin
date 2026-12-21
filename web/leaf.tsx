@@ -3,7 +3,16 @@ import type { ReactNode } from "react";
 import { fileUrl, patch, remove, upload } from "./api.ts";
 import type { Entry } from "./api.ts";
 import { DrawPad, InkPreview, toPng } from "./ink.tsx";
-import { clock, DeleteButton, LinkPicker, Markdown, SnippetBody, Source } from "./snippets.tsx";
+import {
+	clock,
+	DeleteButton,
+	LinkPicker,
+	Markdown,
+	Quote,
+	SnippetBody,
+	Source,
+} from "./snippets.tsx";
+import { tableFromTabs } from "./rich.ts";
 import { WORDS } from "./words.ts";
 
 /** A picture that opens full size, since diagrams are rarely readable small. */
@@ -50,13 +59,14 @@ export function Leaf({
 	}, [focused]);
 	const { type, anchor, t, key } = e.meta;
 	const media = fileUrl(e, "media");
+	const shaped = type === "quote" && Boolean(e.meta.rich || tableFromTabs(e.extra));
 	const fail = (x: Error) => setError(x.message);
 	// Your own words are the note itself for plain text and code; for everything else they sit beside it.
 	const beside = type !== "text" && type !== "code";
 
 	let kept: ReactNode;
 	if (type === "quote") {
-		kept = <blockquote>{e.extra}</blockquote>;
+		kept = <Quote e={e} />;
 	} else if (type === "image" && media) {
 		kept = <Zoomable src={media} alt={e.body || e.extra || WORDS.picture} />;
 	} else if (type === "drawing" || type === "ink") {
@@ -156,7 +166,7 @@ export function Leaf({
 				</div>
 			)}
 			<div className="leaf-actions">
-				{type === "quote" && (
+				{type === "quote" && !shaped && (
 					<button
 						type="button"
 						aria-pressed={Boolean(key)}

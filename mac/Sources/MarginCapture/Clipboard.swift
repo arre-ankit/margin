@@ -37,7 +37,7 @@ final class Clipboard {
 		let types = Set((board.types ?? []).map(\.rawValue))
 		guard types.isDisjoint(with: Self.secret), !types.contains("public.file-url") else { return }
 		if let text = board.string(forType: .string), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-			Actions.save(text: text, app: front?.bundleIdentifier, source: Grabber.source())
+			Actions.save(text: text, html: Grabber.formatted(board), app: front?.bundleIdentifier, source: Grabber.source())
 		} else if let data = board.data(forType: .png)
 			?? board.data(forType: .tiff).flatMap({ NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) })
 		{
