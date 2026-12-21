@@ -32,10 +32,25 @@ A passkey only works on the web address where it was made, so settle on the addr
 
 To try the lock screen locally, put `APP_PASSCODE=anything` in `.env.locked` and run `npx cf dev --mode locked`.
 
+## Mac app
+
+`mac/build.sh` builds two separate apps, each the same library as its website plus capture from any app:
+
+- `Margin.app` is the real one, connected to the online address.
+- `Margin Local.app` is for development, connected to `npm run dev`. Its data, settings, permissions and shortcuts (⌃⌥⇧ instead of ⌃⌥) are its own.
+
+Drag Margin to Applications before turning on "Open when I log in".
+
+- Open a page and press "Capture here". Highlights, screenshots and (if you turn it on) anything you copy go there until you change it.
+- Everything is written to `~/Library/Application Support/Margin Capture` (or `Margin Capture (local)`) first and synced afterwards, so you can create pages and capture offline.
+- Put your passcode in Margin's Settings once to connect it.
+- `open --env MARGIN_PROFILE=test mac/build/Margin.app` runs it with separate settings and a separate offline library. It still syncs to the address in its Settings.
+
 ## Layout
 
 - `src/` API (Hono on a Worker), sign-in, AI
 - `web/` interface (React)
+- `mac/` Mac app (Swift); test with `swift test`
 - `migrations/` database schema
 
 `npm run check` and `npm test` check the code.
