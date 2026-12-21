@@ -32,6 +32,8 @@ public struct Meta: Codable, Hashable, Sendable {
 	/// Open Library's number for a book's cover.
 	public var cover: Int?
 	public var source: Source?
+	/// A highlight worth remembering above the rest.
+	public var key: Bool?
 	public init() {}
 }
 
@@ -98,7 +100,8 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
 	public var name: String {
 		if !title.isEmpty { return title }
 		let text = (body.isEmpty ? extra : body).replacingOccurrences(of: "\n", with: " ")
-			.trimmingCharacters(in: CharacterSet(charactersIn: "#*`>_ "))
+			.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
+			.trimmingCharacters(in: CharacterSet(charactersIn: "#*>_ "))
 		if !text.isEmpty { return String(text.prefix(90)) }
 		switch meta.type {
 		case "image": return "Picture"

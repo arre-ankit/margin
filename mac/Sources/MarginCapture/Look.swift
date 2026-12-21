@@ -16,6 +16,8 @@ enum Look {
 	static let ground = adaptive(0xE9EDEB, 0x161B1A)
 	static let card = adaptive(0xFFFFFF, 0x212827)
 	static let sunk = adaptive(0xDDE3E0, 0x0F1312)
+	/// Your own words, as if written in pen.
+	static let pen = adaptive(0x1F55B8, 0xA3C1FF)
 	static let marker = Color(red: 1, green: 0.878, blue: 0.29)
 	static let onMarker = Color(red: 0.106, green: 0.141, blue: 0.133)
 
