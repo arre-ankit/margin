@@ -102,7 +102,7 @@ export function Quote({ e }: { e: Entry }) {
 	);
 }
 
-export const oneUrl = (text: string) => /^https?:\/\/\S+$/.exec(text.trim())?.[0];
+export const oneUrl = (text: string) => /^https?:\/\/\S+$/i.exec(text.trim())?.[0];
 export const hostOf = (url: string) => {
 	try {
 		return new URL(url).hostname.replace(/^www\./, "");

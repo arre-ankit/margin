@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { changed, create, createWithFile, patch, remove, unlink, upload, useApi } from "./api.ts";
 import type { Entry, EntryPage } from "./api.ts";
-import { typeOfLink, youtubeId } from "./finds.ts";
+import { installOf, linkOfCommand, plays, typeOfLink, youtubeId } from "./finds.ts";
 import type { FindType } from "./finds.ts";
 import { day } from "./problems.ts";
 import { A, go } from "./router.tsx";
@@ -18,7 +18,9 @@ import {
 } from "./snippets.tsx";
 import { FINDS, KINDS, WORDS } from "./words.ts";
 
-const kindOf = (e: Entry) => FINDS.find((f) => f.id === e.meta.type) ?? FINDS[0];
+const kindOf = (e: Entry) => FINDS.find((f) => f.id === e.meta.type) ?? FINDS.at(-1)!;
+/** Words you kept, with no page or picture behind them. */
+const isWords = (e: Entry) => Boolean(e.extra) && !e.meta.url && !mediaOf(e);
 const ink = (color: string) => ({ "--ribbon": color }) as CSSProperties;
 const mediaOf = (e: Entry) => e.files.find((f) => f.role === "media");
 const wallPath = (q: string, only: string, id = "") => {
@@ -71,7 +73,7 @@ function Face({ e }: { e: Entry }) {
 				) : (
 					<img src={`/api/files/${media.id}`} alt="" loading="lazy" />
 				)}
-				{e.meta.type === "video" && <span className="play" aria-hidden="true" />}
+				{plays(e.meta.url) && <span className="play" aria-hidden="true" />}
 			</span>
 		);
 	}
@@ -467,6 +469,7 @@ function FindView({
 	const e = data?.entry;
 	const kind = e && kindOf(e);
 	const url = e && safeUrl(e.meta.url ?? "");
+	const toCopy = e && (isWords(e) ? e.extra : e.meta.type === "skill" && url && installOf(url));
 	return (
 		<dialog
 			ref={ref}
@@ -561,20 +564,20 @@ function FindView({
 							</div>
 						)}
 						<div className="find-tools">
-							{e.extra && e.meta.type === "skill" && (
+							{toCopy && (
 								<button
 									type="button"
 									onClick={() =>
-										void navigator.clipboard.writeText(e.extra).then(() => setCopied(true), fail)
+										void navigator.clipboard.writeText(toCopy).then(() => setCopied(true), fail)
 									}
 								>
-									{copied ? "Copied" : "Copy text"}
+									{copied ? "Copied" : isWords(e) ? "Copy text" : WORDS.copyInstall}
 								</button>
 							)}
 							<button type="button" onClick={() => setLinking(true)}>
 								{WORDS.linkSomething}
 							</button>
-							{e.meta.type !== "skill" && (
+							{!isWords(e) && (
 								<button type="button" onClick={() => picker.current!.click()}>
 									{WORDS.changePicture}
 								</button>
@@ -614,7 +617,13 @@ function FindView({
 	);
 }
 
-function Types({ value, onPick }: { value: FindType; onPick: (type: FindType) => void }) {
+function Types({
+	value,
+	onPick,
+}: {
+	value: FindType | undefined;
+	onPick: (type: FindType) => void;
+}) {
 	return (
 		<div className="types" role="group" aria-label="Ribbon">
 			{FINDS.map((f) => (
@@ -649,6 +658,9 @@ function sizeOf(file: File): Promise<[number, number] | null> {
 		}
 	}).finally(() => URL.revokeObjectURL(src));
 }
+
+/** A skill file starts with settings, or at least a heading. */
+const isSkill = (words: string) => /^\s*(?:---\n[\s\S]*?\bname:|# )/.test(words);
 
 /** A skill file says its own name near the top. Otherwise its first line does. */
 const nameIn = (words: string) =>
@@ -701,14 +713,15 @@ function SaveFind({
 			why.current?.focus();
 		}
 	}, [given, words, take]);
-	const link = file ? undefined : oneUrl(text);
-	const auto: FindType = file
-		? file.type.startsWith("video/") || file.type === "image/gif"
-			? "clip"
-			: "picture"
+	const link = file ? undefined : (linkOfCommand(text) ?? oneUrl(text));
+	// Nothing yet means the page itself has to be read first, which the server does.
+	const auto: FindType | undefined = file
+		? "inspiration"
 		: link && URL.canParse(link)
 			? typeOfLink(link)
-			: "skill";
+			: isSkill(text)
+				? "skill"
+				: "random";
 	const type = picked ?? auto;
 	const ready = Boolean(file || text.trim());
 	const save = async () => {
@@ -716,19 +729,19 @@ function SaveFind({
 		if (file) {
 			const size = await sizeOf(file);
 			await createWithFile(
-				{ kind: "find", body, meta: { type, ...(size && { size }) } },
+				{ kind: "find", body, meta: { type: type!, ...(size && { size }) } },
 				file,
 				file.name,
 			);
 		} else if (link) {
-			await create({ kind: "find", body, meta: { type, url: link } });
+			await create({ kind: "find", body, meta: { url: link, ...(type && { type }) } });
 		} else {
 			await create({
 				kind: "find",
-				title: nameIn(text),
+				title: isSkill(text) ? nameIn(text) : "",
 				body,
 				extra: text.trim(),
-				meta: { type },
+				meta: { type: type! },
 			});
 		}
 	};
@@ -737,7 +750,7 @@ function SaveFind({
 			ref={ref}
 			className="save-find"
 			aria-label={WORDS.saveFind}
-			style={ink(FINDS.find((f) => f.id === type)!.color)}
+			style={ink(FINDS.find((f) => f.id === type)?.color ?? "var(--line)")}
 			onClose={onClose}
 			onPaste={(e) => {
 				const pasted = e.clipboardData.files[0];
@@ -798,6 +811,7 @@ function SaveFind({
 					onChange={(e) => e.target.files?.[0] && take(e.target.files[0])}
 				/>
 				{ready && <Types value={type} onPick={setPicked} />}
+				{ready && !type && <p className="hint">{WORDS.sorts}</p>}
 				<input ref={why} aria-label={WORDS.whyLike} placeholder={WORDS.whyLike} />
 				{error && (
 					<p className="error" role="alert">

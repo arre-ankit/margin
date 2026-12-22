@@ -1,5 +1,6 @@
 import { cleanLink, typeOfLink, youtubeId } from "../client/finds.ts";
-import { index } from "./ai.ts";
+import type { FindType } from "../client/finds.ts";
+import { choose, index } from "./ai.ts";
 import { allowed } from "./limits.ts";
 import type { Bindings } from "./types.ts";
 import { findVideo } from "./videos.ts";
@@ -53,10 +54,9 @@ async function start(res: Response, max: number): Promise<Uint8Array<ArrayBuffer
 	return all;
 }
 
-export async function readHead(
-	page: Response,
-	url: string,
-): Promise<{ title: string; image?: string }> {
+type Head = { title: string; about: string; kind: string; image?: string };
+
+export async function readHead(page: Response, url: string): Promise<Head> {
 	const said: Record<string, string> = {};
 	let title = "";
 	let inBody = false;
@@ -82,7 +82,13 @@ export async function readHead(
 		.arrayBuffer();
 	const image = said["og:image:secure_url"] || said["og:image"] || said["twitter:image"];
 	return {
-		title: said["og:title"] || said["twitter:title"] || unescape(title),
+		// GitHub puts everything in the name.
+		title: (said["og:title"] || said["twitter:title"] || unescape(title)).replace(
+			/^GitHub - ([^:]+): .*/,
+			"$1",
+		),
+		about: said["og:description"] || said.description || "",
+		kind: said["og:type"] ?? "",
 		...(image && URL.canParse(image, url) && { image: new URL(image, url).href }),
 	};
 }
@@ -133,15 +139,78 @@ async function keep(env: Bindings, id: string, res: Response): Promise<boolean> 
 	return meta.changes === 1;
 }
 
+/** What the tabs are for, in the words of the person who keeps them. */
+const TABS: Record<FindType, string> = {
+	inspiration: "a beautiful website, portfolio, design gallery or animation, kept for how it looks",
+	component: "a library of UI components, icons, templates or design system parts to build with",
+	skill: "a skill or prompt that teaches an AI agent something",
+	tool: "an app, package, framework, command or service that a developer or designer uses",
+	watch: "an article, tutorial, talk, video, course or paper to read or watch",
+	random: "anything else: a product, a place, a person, a joke, a recipe",
+};
+
+/** Picks a tab by the words a page uses about itself, for when there's no AI to ask. */
+export function sortByWords(url: string, { title, about, kind }: Omit<Head, "image">): FindType {
+	const { hostname, pathname } = new URL(url);
+	const text = `${title}\n${about}`;
+	const says = (words: RegExp) => words.test(text);
+	if (says(/\b(?:agent|claude|codex|cursor) skills?\b|\bskill\.md\b/i)) {
+		return "skill";
+	}
+	if (
+		(/^(?:article|video)/.test(kind) && pathname.length > 1) ||
+		says(
+			/\b(?:tutorial|how to|(?:comprehensive|interactive|complete|beginner'?s?) guide|an essay)\b/i,
+		)
+	) {
+		return "watch";
+	}
+	if (
+		says(
+			/\b(?:component library|(?:ui|react|vue|svelte|tailwind|accessible|animated|beautiful)(?: \w+)? (?:components?|blocks|kit|library)|components? (?:and|for|with|to|you)|design system|icon (?:set|library|pack)|icons for)\b/i,
+		)
+	) {
+		return "component";
+	}
+	if (says(/\b(?:portfolio|design (?:studio|gallery|inspiration)|showcase|award)\b/i)) {
+		return "inspiration";
+	}
+	return /^(?:www\.)?github\.com$/.test(hostname) ||
+		says(
+			/\b(?:cli|sdk|api|framework|runtime|toolkit|open[- ]source|developers?|editor|launcher|platform|plugin|extension|app for|tool|software)\b/i,
+		)
+		? "tool"
+		: "random";
+}
+
+async function sort(env: Bindings, url: string, head: Omit<Head, "image">, why: string) {
+	const known = typeOfLink(url);
+	if (known) {
+		return known;
+	}
+	const about = [url, head.title, head.about, why && `Why it was saved: ${why}`];
+	const picked =
+		head.title || why ? await choose(env, about.filter(Boolean).join("\n"), TABS) : null;
+	return picked ?? sortByWords(url, { ...head, about: `${head.about}\n${why}` });
+}
+
 /** Fills in what a saved link is missing. If the page doesn't answer, opening the find tries again. */
 export async function fillFind(env: Bindings, id: string): Promise<void> {
 	const row = await env.DB.prepare(
-		`SELECT title, meta, (SELECT count(*) FROM files WHERE entry_id = live.id AND role = 'media') AS media
+		`SELECT title, body, meta, (SELECT count(*) FROM files WHERE entry_id = live.id AND role = 'media') AS media
 			FROM live WHERE id = ? AND kind = 'find'`,
 	)
 		.bind(id)
-		.first<{ title: string; meta: string; media: number }>();
-	const { url, checked = 0 } = JSON.parse(row?.meta ?? "{}") as { url?: unknown; checked?: number };
+		.first<{ title: string; body: string; meta: string; media: number }>();
+	const {
+		url,
+		checked = 0,
+		auto,
+	} = JSON.parse(row?.meta ?? "{}") as {
+		url?: unknown;
+		checked?: number;
+		auto?: boolean;
+	};
 	const now = Date.now();
 	if (!row || !isLink(url) || row.media || checked > now - HOUR) {
 		return;
@@ -149,11 +218,11 @@ export async function fillFind(env: Bindings, id: string): Promise<void> {
 	await env.DB.prepare("UPDATE entries SET meta = json_set(meta, '$.checked', ?) WHERE id = ?")
 		.bind(now, id)
 		.run();
-	let title = "";
+	let head: Head = { title: "", about: "", kind: "" };
 	try {
 		const youtube = youtubeId(url);
 		if (youtube) {
-			({ title } = await findVideo(youtube));
+			head.title = (await findVideo(youtube)).title;
 			for (const size of ["maxresdefault", "mqdefault"]) {
 				const picture = await get(`https://i.ytimg.com/vi/${youtube}/${size}.jpg`);
 				if (picture && (await keep(env, id, picture))) {
@@ -163,13 +232,12 @@ export async function fillFind(env: Bindings, id: string): Promise<void> {
 		} else {
 			const page = await get(url);
 			if (page && /html/.test(mimeOf(page))) {
-				const head = await readHead(
+				head = await readHead(
 					new Response(await start(page, MAX_PAGE), {
 						headers: { "content-type": "text/html; charset=utf-8" },
 					}),
 					page.url || url,
 				);
-				({ title } = head);
 				const picture = head.image ? await get(head.image) : null;
 				if (picture) {
 					await keep(env, id, picture);
@@ -182,11 +250,21 @@ export async function fillFind(env: Bindings, id: string): Promise<void> {
 		console.error("preview failed", id, error);
 	}
 	await env.DB.prepare(
-		"UPDATE entries SET title = CASE WHEN title = '' THEN ? ELSE title END, updated_at = ? WHERE id = ?",
+		`UPDATE entries SET title = CASE WHEN title = '' THEN ? ELSE title END,
+			extra = CASE WHEN extra = '' THEN ? ELSE extra END, updated_at = ? WHERE id = ?`,
 	)
-		.bind(title.slice(0, 300), Date.now(), id)
+		.bind(head.title.slice(0, 300), head.about.slice(0, 1000), Date.now(), id)
 		.run();
 	await index(env, id);
+	if (auto) {
+		// Picking a tab yourself takes "auto" away, so a slow answer here can't undo your choice.
+		await env.DB.prepare(
+			`UPDATE entries SET meta = json_set(json_remove(meta, '$.auto'), '$.type', ?), updated_at = ?
+				WHERE id = ? AND json_extract(meta, '$.auto')`,
+		)
+			.bind(await sort(env, url, head, row.body), Date.now(), id)
+			.run();
+	}
 }
 
 /**
@@ -222,6 +300,16 @@ export async function knownFind(
 	return known.id;
 }
 
-/** Works out what a find is when the app that saved it didn't say. */
-export const findMeta = (meta: { url?: unknown }): object =>
-	isLink(meta.url) ? { type: typeOfLink(meta.url), ...meta, url: cleanLink(meta.url) } : meta;
+/** Picks a tab when nobody did. If the address doesn't settle it, the page will: see `fillFind`. */
+export function findMeta(meta: { url?: unknown; type?: unknown }): object {
+	if (!isLink(meta.url)) {
+		return { type: "random", ...meta };
+	}
+	const type = meta.type ?? typeOfLink(meta.url);
+	return {
+		...meta,
+		url: cleanLink(meta.url),
+		type: type ?? "random",
+		...(!type && { auto: true }),
+	};
+}

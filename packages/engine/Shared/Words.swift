@@ -25,18 +25,21 @@ enum Words {
 		("hint", "Needed a hint", [2]),
 		("saw", "Saw the answer", [1]),
 	]
-	/// What a find can be, each with the color of its ribbon.
+	/// Why you kept a find, each with the color of its ribbon.
 	static let finds: [(id: String, one: String, many: String, color: UInt32)] = [
-		("picture", "Picture", "Pictures", 0xFF7A5C),
-		("clip", "Animation", "Animations", 0xFFC53D),
-		("link", "Link", "Links", 0x6EA8FF),
-		("video", "Video", "Videos", 0xF29AD4),
+		("inspiration", "Inspiration", "Inspiration", 0xFF7A5C),
+		("component", "Component", "Components", 0x6EA8FF),
 		("skill", "Skill", "Skills", 0x4CC38A),
+		("tool", "Tool", "Tools", 0xFFC53D),
+		("watch", "Watch & read", "Watch & read", 0xF29AD4),
+		("random", "Random", "Random", 0xB7A6F6),
 	]
 	static let `everything` = "Everything"
 	static let `notes` = "Notes"
 	static let `saveFind` = "Save a find"
-	static let `findField` = "Paste a link, or the words of a skill"
+	static let `findField` = "Paste a link, or write anything"
+	static let `sorts` = "Margin will pick a tab"
+	static let `copyInstall` = "Copy install command"
 	static let `whyLike` = "What do you like about it?"
 	static let `whatILike` = "What I like"
 	static let `sameFeeling` = "Same feeling"

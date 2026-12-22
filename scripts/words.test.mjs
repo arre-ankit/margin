@@ -3,10 +3,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ROOT } from "./margin.mjs";
-import { SWIFT, swift } from "./words.mjs";
+import { SITES, SWIFT, sites, swift } from "./words.mjs";
 
 test("the Mac app was built from the current words", () => {
 	assert.equal(readFileSync(SWIFT, "utf8"), swift(), "Run: npm run words");
+	assert.equal(readFileSync(SITES, "utf8"), sites(), "Run: npm run words");
 });
 
 test("neither app goes back to an old name for something", () => {

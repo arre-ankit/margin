@@ -368,7 +368,12 @@ app.patch("/entries/:id", async (c) => {
 	const title = typeof input.title === "string" ? input.title.trim().slice(0, 300) : entry.title;
 	const body = typeof input.body === "string" ? input.body : entry.body;
 	const meta = input.meta
-		? JSON.stringify({ ...(JSON.parse(entry.meta) as object), ...input.meta })
+		? JSON.stringify({
+				...(JSON.parse(entry.meta) as object),
+				...input.meta,
+				// You picked a tab, so Margin no longer has to.
+				...((input.meta as { type?: unknown }).type !== undefined && { auto: undefined }),
+			})
 		: entry.meta;
 	if (meta.length + body.length > MAX_META) {
 		return bad(c, "That's too large for one note. Split it, or attach it as a file.", 413);

@@ -1626,6 +1626,10 @@ blockquote.rich .md :is(h1, h2, h3, h4) {
 	object-fit: cover;
 	object-position: top;
 }
+/* Link previews are nearly all this shape. Until one loads, leave room for it. */
+.face img {
+	aspect-ratio: auto 1.9;
+}
 .face.words {
 	max-height: 320px;
 	padding: 20px 44px 0 18px;
@@ -1913,6 +1917,11 @@ blockquote.rich .md :is(h1, h2, h3, h4) {
 	height: auto;
 	max-width: 100%;
 	max-height: 280px;
+}
+.save-find .hint {
+	margin: -6px 0 0;
+	color: var(--soft);
+	font-size: 13px;
 }
 .save-find .choose {
 	min-height: 84px;
