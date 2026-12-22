@@ -52,8 +52,9 @@ export async function findBooks(query: string): Promise<Book[] | null> {
 		return [];
 	}
 	const params = new URLSearchParams({
-		// The last word is usually still being typed.
-		q: `${words.join(" ")}*`,
+		// The last word may still be being typed, or may be finished. The catalogue only matches whole
+		// words properly without the star, and only half-typed ones with it, so ask for either.
+		q: `(${words.join(" ")}) OR (${words.join(" ")}*)`,
 		limit: "40",
 		fields: "key,title,author_name,cover_i,first_publish_year",
 	});
