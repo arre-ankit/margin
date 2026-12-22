@@ -40,6 +40,8 @@ targets:
     type: application
     sources: [Margin, ../mac/Sources/Shared]
     entitlements: { path: Margin/Margin.entitlements }
+    dependencies:
+      - target: Share
     settings:
       base: { PRODUCT_BUNDLE_IDENTIFIER: $(MARGIN_ID) }
       configs:
@@ -73,3 +75,35 @@ targets:
             UIInterfaceOrientationLandscapeLeft,
             UIInterfaceOrientationLandscapeRight,
           ]
+  Share:
+    templates: [Shared]
+    type: app-extension
+    sources:
+      - Share
+      - Margin/Incoming.swift
+      - ../mac/Sources/Shared/Profile.swift
+      - ../mac/Sources/Shared/Look.swift
+      - ../mac/Sources/Shared/Words.swift
+    entitlements: { path: Share/Share.entitlements }
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: $(MARGIN_ID).share }
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleName: $(MARGIN_NAME)
+        CFBundleDisplayName: $(MARGIN_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        MarginLocal: $(MARGIN_LOCAL)
+        MarginServer: $(MARGIN_SERVER)
+        MarginGroup: group.$(MARGIN_ID)
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 10

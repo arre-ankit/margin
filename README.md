@@ -65,6 +65,14 @@ Drag Margin to Applications before turning on "Open when I log in".
 - Put your passcode in Margin's Settings once to connect it.
 - `open --env MARGIN_PROFILE=test mac/build/Margin.app` runs it with separate settings and a separate offline library. It still syncs to the address in its Settings.
 
+## iPhone and iPad app
+
+`ios/build.sh` makes the Xcode project and builds it. It needs [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and iOS 26.1.
+
+- The Debug build is **Margin Local** (connects to `npm run dev`, for the simulator). `ios/build.sh Release` is the real **Margin**. They can be installed side by side.
+- It shares its engine with the Mac app: `mac/Sources/MarginCore` (saving, syncing, formatting) and `mac/Sources/Shared` (words, colors, notes, lock). Its own screens are in `ios/Margin`, and "Share to Margin" is in `ios/Share`.
+- Change `ios/project.yml`, not the Xcode project, which is made from it.
+
 ## Book search
 
 Adding a book looks it up in Open Library (title, author, cover) and takes the chapters from the Library of Congress, or Open Library if it has none. Both are free and need no key. The server asks them, not your device; the Library of Congress only offers plain HTTP, and it's sent the title and author's surname.
@@ -77,7 +85,9 @@ Both apps take their names for things from `shared/words.json`. After changing i
 
 - `src/` API (Hono on a Worker), sign-in, AI
 - `web/` interface (React)
-- `mac/` Mac app (Swift); test with `swift test`
+- `mac/` Mac app (Swift), and the code it shares with the iPhone app; test with `swift test`
+- `ios/` iPhone and iPad app
+- `shared/` words both apps and the website use
 - `migrations/` database schema
 
 `npm run check` and `npm test` check the code.
