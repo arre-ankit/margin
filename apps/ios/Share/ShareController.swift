@@ -63,13 +63,32 @@ struct ShareView: View {
 	@State private var library: [Entry] = []
 	@State private var topics: [String] = []
 	@State private var topic = ""
+	/// Remembers the side you shared to last.
+	@State private var toFinds = Profile.defaults.bool(forKey: "shareToFinds")
+	@State private var ribbon = "link"
+	private var drafts: [FindDraft] { Incoming.finds(items ?? []) }
+	/// A recording has no place in notes.
+	private var onlyFinds: Bool { items?.contains { if case .clip(let file) = $0 { !Clip.isGIF(file) } else { false } } == true }
 
 	var body: some View {
 		NavigationStack {
 			Form {
-				Section { if let shared { card(shared) } else { preview } }
-				Section { TextField(shared != nil && known == nil ? Words.whySave : Words.ownWords, text: $own, axis: .vertical).lineLimit(2...6) }
-				if shared != nil {
+				if !onlyFinds {
+					Section {
+						Picker("Save to", selection: $toFinds) {
+							Text(Words.notes).tag(false)
+							Text(Kind.find.many).tag(true)
+						}
+						.pickerStyle(.segmented)
+					}
+					.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+				}
+				Section { if !toFinds, let shared { card(shared) } else { preview } }
+				if toFinds {
+					Section { TextField(Words.whyLike, text: $own, axis: .vertical).lineLimit(2...6) }
+					Section { FindTypes(type: $ribbon) }.listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
+				} else { Section { TextField(shared != nil && known == nil ? Words.whySave : Words.ownWords, text: $own, axis: .vertical).lineLimit(2...6) } }
+				if toFinds {} else if shared != nil {
 					if known == nil {
 						Section(Words.topic) {
 							HStack {
@@ -91,7 +110,7 @@ struct ShareView: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { close(false) } }
 				ToolbarItem(placement: .confirmationAction) {
-					Button(Words.save, systemImage: "checkmark", action: save).disabled(busy || items?.isEmpty != false || (known != nil && mine.isEmpty))
+					Button(Words.save, systemImage: "checkmark", action: save).disabled(busy || items?.isEmpty != false || (toFinds ? drafts.isEmpty : known != nil && mine.isEmpty))
 				}
 			}
 		}
@@ -108,13 +127,14 @@ struct ShareView: View {
 			var seen: Set<String> = []
 			pages = (first + all).filter { seen.insert($0.id).inserted }
 			if let page { self.page = pages.first { $0.id == page.id } }
-			let read = await Incoming.read(providers, title: title, words: words)
+			let read = await Incoming.read(providers, title: title, words: words, clips: true)
+			ribbon = FindDraft.type(Incoming.finds(read).first?.thing)
 			let link = read.lazy.compactMap { item -> String? in
 				switch item {
 				case .link(let url, _): url.absoluteString
 				// Apps like YouTube may send the address among other words.
 				case .words(let text, _): text.count < 400 ? text : nil
-				case .picture: nil
+				case .picture, .clip: nil
 				}
 			}.first { Shared($0) != nil }
 			if let link, let found = Shared(link) {
@@ -126,6 +146,7 @@ struct ShareView: View {
 			} else {
 				items = read
 			}
+			if onlyFinds { toFinds = true }
 		}
 	}
 	/// Some apps give the address again instead of a title.
@@ -177,6 +198,7 @@ struct ShareView: View {
 						if let title { Text(title).lineLimit(2) }
 						Text(url.absoluteString).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
 					}
+				case .clip(let file): Still(file: file)
 				case .picture(let data): if let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 220) }
 				}
 			}
@@ -190,7 +212,11 @@ struct ShareView: View {
 		Task {
 			do {
 				let outbox = try Outbox(folder: Profile.outbox)
-				if let shared {
+				if !onlyFinds { Profile.defaults.set(toFinds, forKey: "shareToFinds") }
+				if toFinds {
+					let all = drafts
+					for draft in all { if let thing = draft.thing { try await FindDraft.save(thing, type: all.count == 1 ? ribbon : FindDraft.type(thing), why: mine, source: draft.source, to: outbox) } }
+				} else if let shared {
 					// Saved right away: give the lookup a moment, so this can't become a second page.
 					for _ in 0..<40 where looking { try? await Task.sleep(for: .milliseconds(100)) }
 					var target = known.map { Page(id: $0.id, title: $0.name) }
@@ -224,5 +250,17 @@ struct ShareView: View {
 				busy = false
 			}
 		}
+	}
+}
+
+/// A recording, as its first picture.
+private struct Still: View {
+	let file: URL
+	@State private var image: CGImage?
+	var body: some View {
+		Group {
+			if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() } else { Label(FindType.of("clip").one, systemImage: "film") }
+		}
+		.frame(maxHeight: 220).task { image = await Clip.still(file) }
 	}
 }

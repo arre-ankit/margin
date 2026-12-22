@@ -233,12 +233,16 @@ struct SearchView: View {
 	@State private var text = ""
 	var body: some View {
 		let found = text.isEmpty ? [] : store.search(text, in: store.entries)
-		List(found.prefix(80)) { e in Button { open(e) } label: { Row(e: e) }.tint(.primary) }
+		let likes = text.isEmpty ? [] : store.search(text, in: store.finds)
+		List {
+			if !likes.isEmpty { Section { AlsoInFinds(text: text) } }
+			ForEach(found.prefix(80)) { e in Button { open(e) } label: { Row(e: e) }.tint(.primary) }
+		}
 			.scrollContentBackground(.hidden).background(Look.ground)
 			.overlay {
 				if text.isEmpty {
 					ContentUnavailableView(Words.searchEverything, systemImage: "magnifyingglass", description: Text("Titles, highlights, your own words and code."))
-				} else if found.isEmpty {
+				} else if found.isEmpty && likes.isEmpty {
 					ContentUnavailableView.search(text: text)
 				}
 			}

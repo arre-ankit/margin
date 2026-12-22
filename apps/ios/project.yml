@@ -84,6 +84,7 @@ targets:
       - ../../packages/engine/Shared/Profile.swift
       - ../../packages/engine/Shared/Look.swift
       - ../../packages/engine/Shared/Words.swift
+      - ../../packages/engine/Shared/FindDraft.swift
     entitlements: { path: Share/Share.entitlements }
     settings:
       base: { PRODUCT_BUNDLE_IDENTIFIER: $(MARGIN_ID).share }
@@ -107,3 +108,4 @@ targets:
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
               NSExtensionActivationSupportsWebPageWithMaxCount: 1
               NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsMovieWithMaxCount: 1

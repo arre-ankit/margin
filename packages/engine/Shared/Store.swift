@@ -6,7 +6,7 @@ import SwiftUI
 #endif
 
 enum Route: Hashable {
-	case everything, kind(String), topic(String), trash, settings
+	case everything, kind(String), topic(String), finds(String), trash, settings
 }
 
 @MainActor
@@ -18,6 +18,8 @@ final class Store: ObservableObject {
 	enum Connection: Equatable { case unknown, online, trouble(String) }
 
 	@Published private(set) var entries: [Entry] = []
+	/// Things you like. They have a side of their own and never show among `entries`.
+	@Published private(set) var finds: [Entry] = []
 	@Published private(set) var topics: [String] = []
 	@Published private(set) var page: Page?
 	@Published private(set) var recent: [Page] = []
@@ -105,10 +107,12 @@ final class Store: ObservableObject {
 
 	private func arrange(_ all: [Entry]) {
 		let sorted = all.sorted { $0.created_at > $1.created_at }
-		guard sorted != entries else { return }
+		let (likes, notes) = (sorted.filter(\.isFind), sorted.filter { !$0.isFind })
+		guard notes != entries || likes != finds else { return }
 		byID = Dictionary(sorted.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 		inside = Dictionary(grouping: sorted.filter { $0.parent_id != nil }, by: { $0.parent_id! })
-		entries = sorted
+		entries = notes
+		finds = likes
 	}
 	private func show() async {
 		let queued = await outbox.waiting()
@@ -150,10 +154,16 @@ final class Store: ObservableObject {
 		}
 	}
 	func go(_ new: Route) {
+		switch new {
+		case .finds: onFinds = true
+		case .trash, .settings: break
+		default: onFinds = false
+		}
 		route = new
 		path = []
 	}
 	private func visit(_ id: String) { if path.last != id { path.append(id) } }
+	/// The website sends finds on to their own side.
 	func webURL(_ id: String?) -> URL { URL(string: id.map { "/e/\($0)" } ?? "/", relativeTo: server)!.absoluteURL }
 
 	// MARK: Capturing
@@ -176,6 +186,22 @@ final class Store: ObservableObject {
 	func stopCapturing() {
 		page = nil
 		defaults.removeObject(forKey: "page")
+	}
+
+	// MARK: Finds
+
+	/// Which of the two sides you're on. Trash and settings belong to both.
+	@Published private(set) var onFinds = false
+	/// What you're looking for among them.
+	@Published var findText = ""
+	/// The finds on the wall you came from, in the order you saw them.
+	var wall: [String] = []
+	/// The find being saved right now.
+	@Published var saving: FindDraft?
+	/// Shows what was just put in the outbox, then sends it.
+	func refresh() async {
+		await show()
+		await sync()
 	}
 
 	// MARK: Making things. All of it is written to this device first, then sent.
@@ -382,14 +408,24 @@ enum Pictures {
 	static func load(_ e: Entry) async -> PlatformImage? {
 		guard let id = e.file("media") else { return PlatformImage(contentsOfFile: Store.shared.outbox.picture(e.id).path) }
 		if let hit = memory.object(forKey: id as NSString) { return hit }
-		let file = folder.appendingPathComponent(id)
-		var data = try? Data(contentsOf: file)
-		if data == nil {
-			data = try? await Store.shared.api.send("/files/\(id)")
-			try? data?.write(to: file, options: .atomic)
-		}
-		guard let image = data.flatMap({ PlatformImage(data: $0) }) else { return nil }
+		guard let file = await file(id), let image = (try? Data(contentsOf: file)).flatMap({ PlatformImage(data: $0) }) else { return nil }
 		memory.setObject(image, forKey: id as NSString)
 		return image
+	}
+	/// A recording or moving picture, on this device's disk so it can play. The ending tells the player what it is.
+	static func clip(_ e: Entry) async -> URL? {
+		if let kept = e.files.first(where: { $0.role == "media" }) { return await file(kept.id, ending: kept.mime == "image/gif" ? ".gif" : kept.mime == "video/quicktime" ? ".mov" : ".mp4") }
+		let waiting = Store.shared.outbox.picture(e.id)
+		guard FileManager.default.fileExists(atPath: waiting.path) else { return nil }
+		let copy = folder.appendingPathComponent(e.id + ".mp4")
+		if !FileManager.default.fileExists(atPath: copy.path) { try? FileManager.default.copyItem(at: waiting, to: copy) }
+		return copy
+	}
+	private static func file(_ id: String, ending: String = "") async -> URL? {
+		let file = folder.appendingPathComponent(id + ending)
+		if FileManager.default.fileExists(atPath: file.path) { return file }
+		guard let data = try? await Store.shared.api.send("/files/\(id)") else { return nil }
+		try? data.write(to: file, options: .atomic)
+		return file
 	}
 }

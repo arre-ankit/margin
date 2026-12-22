@@ -51,6 +51,7 @@ struct HomeView: View {
 						.onExitCommand { text = "" }
 					Rectangle().fill(searching ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary)).frame(height: 1)
 				}
+				if topic == nil { AlsoInFinds(text: text) }
 				Masonry {
 					if text.isEmpty { Composer(parent: nil, topic: topic, prompt: Words.writeNote).card() }
 					ForEach(all.prefix(limit)) { e in

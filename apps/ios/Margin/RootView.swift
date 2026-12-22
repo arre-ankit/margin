@@ -3,14 +3,14 @@ import PhotosUI
 import SwiftUI
 
 enum Place: Hashable {
-	case page(String, focus: String?), shelf(Kind), topic(String), trash, settings
+	case page(String, focus: String?), shelf(Kind), topic(String), find(String, around: [String]), trash, settings
 }
 
 /// Opens something in whichever tab you're in.
 struct Opener {
 	var go: (Place) -> Void = { _ in }
 	@MainActor func callAsFunction(_ e: Entry) {
-		if e.isSnippet { if let parent = e.parent_id { go(.page(parent, focus: e.id)) } } else { go(.page(e.id, focus: nil)) }
+		if e.isFind { go(.find(e.id, around: [])) } else if e.isSnippet { if let parent = e.parent_id { go(.page(parent, focus: e.id)) } } else { go(.page(e.id, focus: nil)) }
 	}
 }
 extension EnvironmentValues { @Entry var open = Opener() }
@@ -28,6 +28,7 @@ struct RootView: View {
 	@ObservedObject private var store = Store.shared
 	@State private var welcomed = Store.isLocal || Passcode.read() != nil
 	@State private var tab = 0
+	@State private var choosing = false
 	@ObservedObject private var reading = Reading.shared
 
 	var body: some View {
@@ -37,11 +38,20 @@ struct RootView: View {
 			TabView(selection: $tab) {
 				Tab(Words.everything, systemImage: "square.grid.2x2", value: 0) { Stack { HomeView() } }
 				Tab("Library", systemImage: "books.vertical", value: 1) { Stack { LibraryView() } }
+				Tab(Kind.find.many, systemImage: "bookmark", value: 3) { FindsView() }
 				Tab(value: 2, role: .search) { Stack { SearchView() } }
 			}
 			.tabBarMinimizeBehavior(.onScrollDown)
 			// A page has its own place to write, so the bar steps aside there.
-			.tabViewBottomAccessory(isEnabled: !reading.isOpen) { CaptureBar() }
+			.tabViewBottomAccessory(isEnabled: !reading.isOpen) { if tab == 3 { FindBar { choosing = true } } else { CaptureBar() } }
+			.onChange(of: store.route) { _, new in
+				guard case .finds = new else { return }
+				tab = 3
+				// So it can ask again.
+				store.go(.everything)
+			}
+			.sheet(item: $store.saving) { FindSheet(draft: $0) }
+			.modifier(FromPhotos(choosing: $choosing))
 			.alert("That didn't work", isPresented: Binding(get: { store.problem != nil }, set: { if !$0 { store.problem = nil } })) {
 			} message: {
 				Text(store.problem ?? "")
@@ -75,6 +85,7 @@ struct Stack<Content: View>: View {
 					case .page(let id, let focus): PageView(id: id, focus: focus)
 					case .shelf(let kind): ShelfView(kind: kind)
 					case .topic(let name): HomeView(topic: name)
+					case .find(let id, let around): OneFind(id: id, around: around)
 					case .trash: TrashView()
 					case .settings: SettingsView()
 					}

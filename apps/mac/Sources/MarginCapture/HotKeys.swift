@@ -28,7 +28,7 @@ struct Shortcut: Codable, Equatable {
 }
 
 enum Action: String, CaseIterable, Codable, Identifiable {
-	case text, shot, markup, note, page
+	case text, shot, markup, note, page, find
 	var id: String { rawValue }
 	var title: String {
 		switch self {
@@ -37,6 +37,7 @@ enum Action: String, CaseIterable, Codable, Identifiable {
 		case .markup: "Screenshot and highlight"
 		case .note: Words.addNote
 		case .page: "Change page"
+		case .find: "Screenshot to \(Kind.find.many)"
 		}
 	}
 	var standard: Shortcut {
@@ -46,6 +47,7 @@ enum Action: String, CaseIterable, Codable, Identifiable {
 		case .markup: Shortcut(kVK_ANSI_H, "H")
 		case .note: Shortcut(kVK_ANSI_N, "N")
 		case .page: Shortcut(kVK_ANSI_P, "P")
+		case .find: Shortcut(kVK_ANSI_F, "F")
 		}
 	}
 }

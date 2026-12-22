@@ -18,14 +18,21 @@ struct MainView: View {
 		NavigationSplitView {
 			List(selection: place) {
 				if Store.isLocal { Label("Local copy", systemImage: "hammer").font(.callout.weight(.semibold)).selectionDisabled() }
-				Section("Library") {
-					Label(Words.everything, systemImage: "square.grid.2x2").tag(Route.everything)
-					ForEach(Kind.all) { kind in
-						Label(kind.many, systemImage: kind.symbol).badge(store.pages(kind.id).count).tag(Route.kind(kind.id))
-					}
+				Picker("Side", selection: Binding(get: { store.onFinds }, set: { store.go($0 ? .finds("") : .everything) })) {
+					Text(Words.notes).tag(false)
+					Text(Kind.find.many).tag(true)
 				}
-				Section("Topics") {
-					ForEach(store.topics, id: \.self) { Label($0, systemImage: "number").tag(Route.topic($0)) }
+				.pickerStyle(.segmented).labelsHidden().selectionDisabled()
+				if store.onFinds { finds } else {
+					Section("Library") {
+						Label(Words.everything, systemImage: "square.grid.2x2").tag(Route.everything)
+						ForEach(Kind.all) { kind in
+							Label(kind.many, systemImage: kind.symbol).badge(store.pages(kind.id).count).tag(Route.kind(kind.id))
+						}
+					}
+					Section("Topics") {
+						ForEach(store.topics, id: \.self) { Label($0, systemImage: "number").tag(Route.topic($0)) }
+					}
 				}
 				Section {
 					Label(Words.trash, systemImage: "trash").tag(Route.trash)
@@ -33,7 +40,7 @@ struct MainView: View {
 				}
 			}
 			.navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
-			.safeAreaInset(edge: .bottom) { captureStatus }
+			.safeAreaInset(edge: .bottom) { if !store.onFinds { captureStatus } }
 		} detail: {
 			NavigationStack(path: $store.path) {
 				Group {
@@ -41,15 +48,19 @@ struct MainView: View {
 					case .everything: HomeView(title: Words.everything, topic: nil)
 					case .topic(let name): HomeView(title: name, topic: name).id(name)
 					case .kind(let id): ShelfView(kind: Kind.of(id)).id(id)
+					case .finds(let type): FindsView(only: type)
 					case .trash: TrashView()
 					case .settings: SettingsView()
 					}
 				}
 				.modifier(MainToolbar())
-				.navigationDestination(for: String.self) { PageView(id: $0).id($0) }
+				.navigationDestination(for: String.self) { id in
+					if store.entry(id)?.isFind == true { FindPage(id: id, around: store.wall.contains(id) ? store.wall : []).id(id) } else { PageView(id: id).id(id) }
+				}
 			}
 		}
 		.sheet(item: $store.creating) { NewPageSheet(kind: $0) }
+		.sheet(item: $store.saving) { FindSheet(draft: $0) { store.saving = nil } }
 		.sheet(isPresented: $picking) {
 			QuickPicker(prompt: "Capture to…", close: { picking = false }) { store.capture(to: $0) }
 		}
@@ -63,6 +74,16 @@ struct MainView: View {
 	/// Nothing is selected while a page is open, so clicking any row leaves the page, even the row you came from.
 	private var place: Binding<Route?> {
 		Binding(get: { store.path.isEmpty ? store.route : nil }, set: { if let new = $0 { store.go(new) } })
+	}
+
+	@ViewBuilder private var finds: some View {
+		Section(Kind.find.many) {
+			Label(Words.all, systemImage: "bookmark").badge(store.finds.count).tag(Route.finds(""))
+			ForEach(FindType.all) { t in
+				Label { Text(t.many) } icon: { Ribbon().fill(t.color).frame(width: 11, height: 17) }
+					.badge(store.finds.filter { FindType.of($0.meta.type) == t }.count).tag(Route.finds(t.id))
+			}
+		}
 	}
 
 	/// Always in view, so there's never a question about where a capture is going.
@@ -106,16 +127,20 @@ struct MainToolbar: ViewModifier {
 		content.toolbar {
 			ToolbarItem { SyncStatus() }
 			ToolbarItem(placement: .primaryAction) {
-				Menu {
-					ForEach(Kind.all) { kind in
-						Button("\(Words.new) \(kind.one.lowercased())", systemImage: kind.symbol) { store.creating = kind }
+				if store.onFinds {
+					Button(Words.saveFind, systemImage: "plus") { store.saving = FindDraft() }.help("\(Words.saveFind) (⇧⌘N)")
+				} else {
+					Menu {
+						ForEach(Kind.all) { kind in
+							Button("\(Words.new) \(kind.one.lowercased())", systemImage: kind.symbol) { store.creating = kind }
+						}
+					} label: {
+						Label(Words.new, systemImage: "plus")
+					} primaryAction: {
+						if case .kind(let id) = store.route, store.path.isEmpty { store.creating = Kind.of(id) } else { store.creating = .page }
 					}
-				} label: {
-					Label(Words.new, systemImage: "plus")
-				} primaryAction: {
-					if case .kind(let id) = store.route, store.path.isEmpty { store.creating = Kind.of(id) } else { store.creating = .page }
+					.help("New page (⌘N)")
 				}
-				.help("New page (⌘N)")
 			}
 		}
 	}

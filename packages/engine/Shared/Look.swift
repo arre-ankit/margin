@@ -43,13 +43,14 @@ struct Kind: Identifiable, Hashable {
 	static let problem = named("problem", "curlybraces")
 	static let chapter = named("chapter", "bookmark")
 	static let note = named("snippet", "text.quote")
+	static let find = named("find", "bookmark.fill")
 	private static func named(_ id: String, _ symbol: String) -> Kind {
 		Kind(id: id, one: Words.kinds[id]!.one, many: Words.kinds[id]!.many, symbol: symbol)
 	}
 	var empty: String { Words.kinds[id]!.empty }
 	/// What you can start on its own. Chapters are added inside a book.
 	static let all = [page, book, video, problem]
-	static func of(_ id: String) -> Kind { (all + [chapter, note]).first { $0.id == id } ?? page }
+	static func of(_ id: String) -> Kind { (all + [chapter, note, find]).first { $0.id == id } ?? page }
 }
 
 struct MarkerButton: ButtonStyle {

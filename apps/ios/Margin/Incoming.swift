@@ -7,15 +7,23 @@ enum Incoming {
 	case words(String, html: String?)
 	case link(URL, title: String?)
 	case picture(Data)
+	/// Something that moves: a recording or a GIF, as a file.
+	case clip(URL)
 
 	static let types: [UTType] = [.image, .url, .html, .plainText]
+	/// Notes have no room for recordings, but finds do.
+	static let moving: [UTType] = [.gif, .movie]
 
-	static func read(_ providers: [NSItemProvider], title: String? = nil, words given: String? = nil) async -> [Incoming] {
+	static func read(_ providers: [NSItemProvider], title: String? = nil, words given: String? = nil, clips: Bool = false) async -> [Incoming] {
 		var words: String?
 		var html: String?
 		var link: URL?
 		var out: [Incoming] = []
 		for p in providers {
+			if clips, let type = moving.first(where: { p.hasItemConformingToTypeIdentifier($0.identifier) }), let file = await file(p, type) {
+				out.append(.clip(file))
+				continue
+			}
 			if p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
 				if let picture = await data(p, .image).flatMap(small) { out.append(.picture(picture)) }
 				continue
@@ -59,10 +67,31 @@ enum Incoming {
 			case .picture(let data):
 				capture = Capture(kind: .image, text: first ? mine : "", page: page)
 				picture = data
+			case .clip(let file):
+				// Only a GIF's first picture fits in a note.
+				guard Clip.isGIF(file), let still = (try? Data(contentsOf: file)).flatMap(small) else { return nil }
+				capture = Capture(kind: .image, text: first ? mine : "", page: page)
+				picture = still
 			}
 			if first && capture.kind != .image { capture.own = mine.isEmpty ? nil : mine }
 			first = false
 			return (capture, picture)
+		}
+	}
+
+	/// What to keep of it as a find. Many words taken from a page are a skill; a few are just the page.
+	static func finds(_ all: [Incoming]) -> [FindDraft] {
+		var source: Source?
+		for case .link(let url, let title) in all { source = Source(title: title ?? url.host(), url: url.absoluteString) }
+		let text = all.lazy.compactMap { if case .words(let text, _) = $0 { text } else { nil } }.first
+		if let source, let text { return [FindDraft(thing: text.count > 280 ? .words(text) : .link(source.url!), source: text.count > 280 ? source : nil)] }
+		return all.compactMap { item in
+			switch item {
+			case .words(let text, _): FindDraft.text(text).map { FindDraft(thing: $0) }
+			case .link(let url, _): FindDraft(thing: .link(url.absoluteString))
+			case .picture(let data): FindDraft(thing: .picture(data))
+			case .clip(let file): FindDraft(thing: .clip(file))
+			}
 		}
 	}
 
@@ -82,6 +111,15 @@ enum Incoming {
 		guard p.hasItemConformingToTypeIdentifier(type.identifier) else { return nil }
 		return await withCheckedContinuation { done in
 			_ = p.loadDataRepresentation(for: type) { data, _ in done.resume(returning: data) }
+		}
+	}
+	/// The file only exists while it's being handed over, so it's copied.
+	private static func file(_ p: NSItemProvider, _ type: UTType) async -> URL? {
+		await withCheckedContinuation { done in
+			_ = p.loadFileRepresentation(for: type) { url, _, _ in
+				let copy = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).\(url?.pathExtension ?? "mov")")
+				done.resume(returning: url.flatMap { (try? FileManager.default.copyItem(at: $0, to: copy)) == nil ? nil : copy })
+			}
 		}
 	}
 	/// Apps offer text as a string, as a file of text, or as a styled string. Try each.

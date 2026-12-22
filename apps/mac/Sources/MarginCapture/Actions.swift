@@ -33,6 +33,7 @@ enum Actions {
 		case .text: grab(text)
 		case .shot: grab { await shot(markup: false) }
 		case .markup: grab { await shot(markup: true) }
+		case .find: grab(find)
 		}
 	}
 	private static func grab(_ job: @escaping () async -> Void) {
@@ -75,6 +76,10 @@ enum Actions {
 				Task { await Store.shared.save(Capture(kind: .image, text: "", page: page, source: source), image: png) }
 			}
 		}
+	}
+	private static func find() async {
+		guard let (png, source) = await picture() else { return }
+		Panels.show(FindSheet(draft: FindDraft(thing: .picture(png), source: source), close: Panels.close))
 	}
 	/// From inside Margin, step out of the way first: you want what's behind it.
 	static func picture() async -> (Data, Source)? {
