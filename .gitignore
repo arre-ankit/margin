@@ -10,6 +10,7 @@ dist/
 .DS_Store
 public/pdfjs/
 mac/.build/
+engine/.build/
 mac/build/
 
 # Made by xcodegen
@@ -17,3 +18,7 @@ ios/Margin.xcodeproj/
 ios/build/
 ios/*/Info.plist
 ios/*/*.entitlements
+
+# Your own study files. They live here but aren't part of the app.
+ddia/
+skills/

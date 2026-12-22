@@ -15,6 +15,8 @@ It is live at https://notes.ankitkr.com. To publish changes, see below.
 
 ## Put it on Cloudflare (once)
 
+The database, files and search index are called `interview-prep`, the project's first name. Renaming them would mean moving every note, so they stay.
+
 1. `npx cf auth login`
 2. `npx cf d1 create --name interview-prep`, then paste the id it prints into `DATABASE_ID` in `cloudflare.config.ts`
 3. `npx cf r2 buckets create --name interview-prep-files`
@@ -70,7 +72,7 @@ Drag Margin to Applications before turning on "Open when I log in".
 `ios/build.sh` makes the Xcode project and builds it. It needs [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) and iOS 26.1.
 
 - The Debug build is **Margin Local** (connects to `npm run dev`, for the simulator). `ios/build.sh Release` is the real **Margin**. They can be installed side by side.
-- It shares its engine with the Mac app: `mac/Sources/MarginCore` (saving, syncing, formatting) and `mac/Sources/Shared` (words, colors, notes, lock). Its own screens are in `ios/Margin`, and "Share to Margin" is in `ios/Share`.
+- It shares its engine with the Mac app: `engine/Core` (saving, syncing, formatting) and `engine/Shared` (words, colors, notes, lock). Its own screens are in `ios/Margin`, and "Share to Margin" is in `ios/Share`.
 - Change `ios/project.yml`, not the Xcode project, which is made from it.
 
 ## Book search
@@ -85,7 +87,8 @@ Both apps take their names for things from `shared/words.json`. After changing i
 
 - `src/` API (Hono on a Worker), sign-in, AI
 - `web/` interface (React)
-- `mac/` Mac app (Swift), and the code it shares with the iPhone app; test with `swift test`
+- `engine/` what the Mac and iPhone apps share (Swift); test with `swift test`
+- `mac/` Mac app; test with `swift test`
 - `ios/` iPhone and iPad app
 - `shared/` words both apps and the website use
 - `migrations/` database schema

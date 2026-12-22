@@ -1,16 +1,17 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
+let core: Target.Dependency = .product(name: "MarginCore", package: "engine")
+
 let package = Package(
 	name: "MarginCapture",
-	platforms: [.macOS(.v14), .iOS("26.0")],
-	products: [.library(name: "MarginCore", targets: ["MarginCore"])],
+	platforms: [.macOS(.v14)],
+	dependencies: [.package(path: "../engine")],
 	targets: [
-		.target(name: "MarginCore", path: "Sources/MarginCore"),
-		// The screens both apps share are compiled straight into each of them. ios/project.yml lists the same folder.
+		// Sources/Shared is a link to engine/Shared, because a package can't list files outside its own folder.
 		.executableTarget(
-			name: "MarginCapture", dependencies: ["MarginCore"], path: "Sources", sources: ["MarginCapture", "Shared"]),
-		.testTarget(name: "MarginCoreTests", dependencies: ["MarginCore", "MarginCapture"]),
+			name: "MarginCapture", dependencies: [core], path: "Sources", sources: ["MarginCapture", "Shared"]),
+		.testTarget(name: "MarginCaptureTests", dependencies: [core, "MarginCapture"]),
 	],
 	swiftLanguageModes: [.v5]
 )

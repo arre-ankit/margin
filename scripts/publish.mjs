@@ -87,6 +87,7 @@ async function publish({ message, checkOnly }) {
 	await Promise.all([
 		sh("npm", ["run", "check"]).then(() => done("Code checks")),
 		sh("npm", ["test"]).then(() => done("Website and server tests")),
+		sh("swift", ["test"], join(ROOT, "engine")).then(() => done("Shared engine tests")),
 		sh("swift", ["test"], join(ROOT, "mac")).then(() => done("Mac app tests")),
 	]);
 	await cf(["deploy", "--dry-run"]);

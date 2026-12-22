@@ -24,7 +24,7 @@ test("neither app goes back to an old name for something", () => {
 	};
 	const files = [
 		...["web", "src"].flatMap((d) => readdirSync(join(ROOT, d)).map((f) => join(d, f))),
-		...["mac/Sources/MarginCapture", "mac/Sources/Shared", "ios/Margin", "ios/Share"].flatMap((d) =>
+		...["mac/Sources/MarginCapture", "engine/Shared", "ios/Margin", "ios/Share"].flatMap((d) =>
 			readdirSync(join(ROOT, d)).map((f) => join(d, f)),
 		),
 		"shared/words.json",

@@ -4,7 +4,7 @@ options:
   deploymentTarget: { iOS: "26.1" }
   groupSortPosition: top
 packages:
-  MarginCore: { path: ../mac }
+  MarginCore: { path: ../engine }
 settings:
   base:
     DEVELOPMENT_TEAM: GT562AZX2M
@@ -38,7 +38,7 @@ targets:
   Margin:
     templates: [Shared]
     type: application
-    sources: [Margin, ../mac/Sources/Shared]
+    sources: [Margin, ../engine/Shared]
     entitlements: { path: Margin/Margin.entitlements }
     dependencies:
       - target: Share
@@ -81,9 +81,9 @@ targets:
     sources:
       - Share
       - Margin/Incoming.swift
-      - ../mac/Sources/Shared/Profile.swift
-      - ../mac/Sources/Shared/Look.swift
-      - ../mac/Sources/Shared/Words.swift
+      - ../engine/Shared/Profile.swift
+      - ../engine/Shared/Look.swift
+      - ../engine/Shared/Words.swift
     entitlements: { path: Share/Share.entitlements }
     settings:
       base: { PRODUCT_BUNDLE_IDENTIFIER: $(MARGIN_ID).share }
