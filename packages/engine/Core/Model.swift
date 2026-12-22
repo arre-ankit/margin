@@ -55,6 +55,8 @@ public struct Meta: Codable, Hashable, Sendable {
 	public var trick: String?
 	/// How a try at a problem went: "alone", "hint" or "saw".
 	public var result: String?
+	/// The width and height of a find's picture, so the wall can leave room before it loads.
+	public var size: [Double]?
 	/// Open Library's number for a book's cover.
 	public var cover: Int?
 	public var source: Source?
@@ -68,6 +70,7 @@ public struct Meta: Codable, Hashable, Sendable {
 public struct FileInfo: Codable, Hashable, Sendable {
 	public var id: String
 	public var role: String
+	public var mime: String?
 }
 
 /// Anything in the library: a page, a book, a chapter, a video, a problem, or a snippet inside one.
@@ -126,6 +129,10 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
 	/// The highlight as Markdown, if it has a shape worth drawing. Tables saved as plain text count too.
 	public var shape: String? { meta.rich == true ? extra : Rich.table(tabs: extra) }
 	public var isSnippet: Bool { kind == "snippet" }
+	/// Something kept because you like it. Finds have a side of their own.
+	public var isFind: Bool { kind == "find" }
+	/// The site a link leads to.
+	public var host: String? { meta.url.flatMap { URL(string: $0)?.host() }.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } }
 	public var watch: String { meta.watch ?? "to" }
 	/// The LeetCode problem this page is about. Pages from before Margin looked them up only have the address.
 	public var leetcode: String? { kind == "problem" ? meta.leetcode ?? meta.url.flatMap(Paste.leetcode) : nil }
@@ -139,6 +146,7 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
 			.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
 			.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
 			.trimmingCharacters(in: CharacterSet(charactersIn: "#*>_ ·"))
+		if isFind, let host { return host }
 		if !text.isEmpty { return String(text.prefix(90)) }
 		if meta.result != nil { return "Try" }
 		switch meta.type {
@@ -273,6 +281,25 @@ public enum Paste {
 	/// "two-sum" from a LeetCode problem's address.
 	public static func leetcode(_ text: String) -> String? {
 		match(text, #"(?i)leetcode\.com/(?:contest/[\w-]+/)?problems/([\w-]+)"#)?.lowercased()
+	}
+	/// What a link leads to, as far as its address says: one of the finds in words.json. The website has the same rule in finds.ts.
+	public static func find(_ link: String) -> String {
+		func has(_ pattern: String) -> Bool { link.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+		if has(#"^https?://[^/]+/[^?#]*\.(gif|gifv|mp4|m4v|mov|webm)([?#]|$)"#) { return "clip" }
+		if has(#"^https?://[^/]+/[^?#]*\.(png|jpe?g|webp|avif|heic)([?#]|$)"#) { return "picture" }
+		if youtube(link) != nil || has(#"^https?://([^/]*\.)?(vimeo|loom)\.com(/|$)"#) { return "video" }
+		return has(#"^https?://([^/]*\.)?(skills\.sh|skillsmp\.com)(/|$)|/skill\.md([?#]|$)"#) ? "skill" : "link"
+	}
+	/// A skill file says its own name near the top. Otherwise its first line does.
+	public static func name(ofSkill text: String) -> String {
+		let lines = text.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isNewline).prefix(12)
+		let name = lines.first { $0.hasPrefix("name:") }?.dropFirst(5) ?? lines.first ?? ""
+		return String(name.trimmingCharacters(in: CharacterSet(charactersIn: "#\"' ")).prefix(80))
+	}
+	/// Without the settings a skill file starts with.
+	public static func words(ofSkill text: String) -> String {
+		text.replacingOccurrences(of: #"\A---\n[\s\S]*?\n---\n"#, with: "", options: .regularExpression)
+			.trimmingCharacters(in: .whitespacesAndNewlines)
 	}
 	public static func link(_ text: String) -> URL? {
 		let text = text.trimmingCharacters(in: .whitespacesAndNewlines)

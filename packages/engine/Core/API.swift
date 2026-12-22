@@ -40,17 +40,16 @@ public actor API {
 		let code: String?
 	}
 
-	private func once(_ path: String, _ method: String, _ body: Data?, _ type: String) async throws -> Data {
+	private func once(_ path: String, _ method: String, _ body: Data?, _ type: String, file: URL? = nil) async throws -> Data {
 		var request = URLRequest(url: URL(string: "/api" + path, relativeTo: base)!)
 		request.httpMethod = method
-		if let body {
-			request.httpBody = body
-			request.setValue(type, forHTTPHeaderField: "content-type")
-		}
+		if let body { request.httpBody = body }
+		if body != nil || file != nil { request.setValue(type, forHTTPHeaderField: "content-type") }
 		let data: Data
 		let response: URLResponse
 		do {
-			(data, response) = try await session.data(for: request)
+			// A recording is read from the disk as it goes, since the share sheet has little memory.
+			(data, response) = if let file { try await session.upload(for: request, fromFile: file) } else { try await session.data(for: request) }
 		} catch {
 			throw APIError.offline
 		}
@@ -68,17 +67,17 @@ public actor API {
 		}
 	}
 
-	public func send(_ path: String, _ method: String = "GET", body: Data? = nil, type: String = "application/json")
-		async throws -> Data
-	{
+	public func send(
+		_ path: String, _ method: String = "GET", body: Data? = nil, type: String = "application/json", file: URL? = nil
+	) async throws -> Data {
 		do {
-			return try await once(path, method, body, type)
+			return try await once(path, method, body, type, file: file)
 		} catch APIError.locked {
 			guard let code = passcode(), !code.isEmpty else {
 				throw APIError.locked("Add your passcode in Settings.")
 			}
 			_ = try await once("/login", "POST", try JSONEncoder().encode(["passcode": code]), "application/json")
-			return try await once(path, method, body, type)
+			return try await once(path, method, body, type, file: file)
 		}
 	}
 
@@ -90,6 +89,8 @@ public actor API {
 
 	/// The whole library, newest first. Margin hands it out 200 entries at a time.
 	public func library() async throws -> (entries: [Entry], topics: [String]) {
+		// Margin only gives finds when asked, so they never mix with notes by accident.
+		async let finds = shelf("find")
 		async let names = JSONDecoder().decode([Topic].self, from: send("/topics")).map(\.name)
 		var all: [Entry] = []
 		var seen: Set<String> = []
@@ -102,10 +103,10 @@ public actor API {
 			guard rows.count >= 200, let last = entries.last, !fresh.isEmpty else { break }
 			before = "?before=\(Int(last.created_at))"
 		}
-		return (all, try await names)
+		return (all + (try await finds).filter { seen.insert($0.id).inserted }, try await names)
 	}
 
-	/// Every video, or every problem.
+	/// Every video, every problem or every find.
 	public func shelf(_ kind: String) async throws -> [Entry] {
 		try await JSONDecoder().decode([Loose].self, from: send("/entries?kind=\(kind)")).compactMap(\.entry)
 	}

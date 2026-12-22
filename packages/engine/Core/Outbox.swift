@@ -19,6 +19,8 @@ public struct Capture: Codable, Equatable, Sendable {
 	public var t: Double?
 	/// How a try at a problem went.
 	public var result: String?
+	/// What kind of file goes with it, like "video/mp4". Nothing for a screenshot in your notes, which is always a picture.
+	public var media: String?
 	/// What you added about it while saving.
 	public var own: String?
 
@@ -68,6 +70,21 @@ public struct Capture: Codable, Equatable, Sendable {
 				id: UUID().uuidString.lowercased(), kind: "problem", topic: topic.isEmpty ? "DSA" : topic,
 				// Without a title, Margin fills in the real one once it has looked the problem up.
 				title: details?.title ?? Self.title(slug), meta: meta, pending: true))
+	}
+	/// Something you like: a link, a file (its kind in `media`), or the words of a skill.
+	public static func find(_ type: String, title: String = "", why: String = "", url: String? = nil, words: String = "", media: String? = nil, size: [Double]? = nil)
+		-> Capture
+	{
+		var meta = Meta()
+		meta.type = type
+		meta.url = url
+		meta.size = size
+		var made = Capture(
+			page: Entry(
+				id: UUID().uuidString.lowercased(), kind: "find", title: title, body: why.trimmingCharacters(in: .whitespacesAndNewlines),
+				extra: words, meta: meta, pending: true))
+		made.media = media
+		return made
 	}
 	/// The name an address suggests: "Two Sum". Margin's server makes the same one, and knows to replace it.
 	static func title(_ slug: String) -> String {
@@ -169,6 +186,13 @@ public actor Outbox {
 		try JSONEncoder().encode(capture).write(to: json(capture.id), options: .atomic)
 	}
 
+	/// The same for a file too big to hold in memory.
+	public func add(_ capture: Capture, file: URL) throws {
+		try? FileManager.default.removeItem(at: picture(capture.id))
+		try FileManager.default.copyItem(at: file, to: picture(capture.id))
+		try add(capture)
+	}
+
 	public func drop(_ ids: Set<String>) {
 		for id in ids {
 			try? FileManager.default.removeItem(at: json(id))
@@ -225,7 +249,13 @@ public actor Outbox {
 			_ = try await api.send("/entries", "POST", body: capture.payload(orphan: true))
 			orphaned = true
 		}
-		if capture.kind == .image {
+		if let media = capture.media {
+			let file = picture(capture.id)
+			guard FileManager.default.fileExists(atPath: file.path) else { throw APIError.refused("The file for a find is missing.") }
+			do {
+				_ = try await api.send("/entries/\(capture.id)/files/media?name=find.\(Self.ending(media))", "PUT", type: media, file: file)
+			} catch APIError.gone { throw APIError.refused("A find was deleted before its file arrived.") }
+		} else if capture.kind == .image {
 			guard let image = try? Data(contentsOf: picture(capture.id)) else {
 				throw APIError.refused("The screenshot file is missing.")
 			}
@@ -241,6 +271,15 @@ public actor Outbox {
 			}
 		}
 		return orphaned
+	}
+
+	private static func ending(_ mime: String) -> String {
+		switch mime {
+		case "image/gif": "gif"
+		case "image/jpeg": "jpg"
+		case "image/png": "png"
+		default: "mp4"
+		}
 	}
 
 	private func setAside(_ id: String) {
