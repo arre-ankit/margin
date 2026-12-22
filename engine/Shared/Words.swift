@@ -11,7 +11,7 @@ enum Words {
 	static let stages: [(id: String, label: String, hint: String, code: Bool)] = [
 		("first", "First try", "What did you write before looking anything up?", true),
 		("thinking", "How I thought", "Where did you start, what did you rule out, and why?", false),
-		("solution", "Solution", "The version you'd write in an interview", true),
+		("solution", "Solution", "The version you'd want to remember", true),
 		("notes", "Notes", "The pattern, the complexity, what to remember", false),
 	]
 	static let `everything` = "Everything"

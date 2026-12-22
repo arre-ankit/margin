@@ -39,7 +39,7 @@
 		{
 			"id": "solution",
 			"label": "Solution",
-			"hint": "The version you'd write in an interview",
+			"hint": "The version you'd want to remember",
 			"code": true
 		},
 		{

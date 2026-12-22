@@ -1,6 +1,6 @@
 # Margin
 
-A private library for interview prep: books with chapters and annotated PDFs, videos with timed notes, coding problems (first try, thinking, solution), pages about anything, and links between any of them.
+A private library for all your notes: books with chapters and annotated PDFs, videos with timed notes, coding problems (first try, thinking, solution), pages about anything, and links between any of them. Use it to study, work, read, or keep whatever you want to remember.
 
 ## Run it on your Mac
 
