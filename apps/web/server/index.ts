@@ -13,6 +13,7 @@ import {
 	openWithPasskey,
 	removePasskey,
 } from "./passkeys.ts";
+import { fillFind, findMeta, knownFind } from "./finds.ts";
 import { fillProblem, findProblem, isSlug } from "./problems.ts";
 import { destroy, discard, emptyOld, KEEP_DAYS, listTrash, restore } from "./trash.ts";
 import type { Bindings, EntryRow } from "./types.ts";
@@ -20,7 +21,7 @@ import { fillVideo, findVideo, isVideoId } from "./videos.ts";
 
 type C = Context<{ Bindings: Bindings }>;
 
-const KINDS = new Set(["book", "chapter", "video", "problem", "note", "snippet"]);
+const KINDS = new Set(["book", "chapter", "video", "problem", "note", "snippet", "find"]);
 const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const ROLES = new Set(["pdf", "media"]);
 const MAX_UPLOAD = 100 * 1024 * 1024; // the request limit on Cloudflare Free and Pro
@@ -103,23 +104,28 @@ function ftsQuery(text: string, how: "all" | "any"): string {
 		.join(" OR ");
 }
 
-async function keywordIds(env: Bindings, query: string, limit: number): Promise<Array<string>> {
+async function keywordIds(
+	env: Bindings,
+	query: string,
+	limit: number,
+	kind = "",
+): Promise<Array<string>> {
 	if (!query) {
 		return [];
 	}
 	const { results } = await env.DB.prepare(
 		`SELECT e.id FROM entries_fts JOIN entries e ON e.rowid = entries_fts.rowid
-			WHERE entries_fts MATCH ? AND e.deleted_at IS NULL ORDER BY bm25(entries_fts, 5.0, 1.0, 1.0) LIMIT ?`,
+			WHERE entries_fts MATCH ? AND e.deleted_at IS NULL AND ? IN ('', e.kind) ORDER BY bm25(entries_fts, 5.0, 1.0, 1.0) LIMIT ?`,
 	)
-		.bind(query, limit)
+		.bind(query, kind, limit)
 		.all<{ id: string }>();
 	return results.map((r) => r.id);
 }
 
 /** Exact words first, then things that mean the same. */
-async function search(env: Bindings, q: string, limit: number): Promise<Array<string>> {
+async function search(env: Bindings, q: string, limit: number, kind = ""): Promise<Array<string>> {
 	const [words, meaning] = await Promise.all([
-		keywordIds(env, ftsQuery(q, "all"), limit),
+		keywordIds(env, ftsQuery(q, "all"), limit, kind),
 		nearest(env, q, 20),
 	]);
 	return [...new Set([...words, ...(meaning ?? [])])].slice(0, limit);
@@ -217,8 +223,12 @@ app.get("/entries", async (c) => {
 		where.push("e.created_at < ?");
 		args.push(before);
 	}
-	// A shelf shows all of its books, videos or problems. Everything else comes a page at a time.
-	const shelf = ["book", "video", "problem"].includes(c.req.query("kind") ?? "");
+	if (!c.req.query("kind")) {
+		// Finds have a side of their own, so they never mix with notes unless asked for.
+		where.push("e.kind != 'find'");
+	}
+	// A shelf shows all of its books, videos, problems or finds. Everything else comes a page at a time.
+	const shelf = ["book", "video", "problem", "find"].includes(c.req.query("kind") ?? "");
 	const { results } = await c.env.DB.prepare(
 		`${SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY e.created_at DESC LIMIT ${shelf ? 2000 : 200}`,
 	)
@@ -238,6 +248,9 @@ app.get("/entries/:id", async (c) => {
 	}
 	if (entry.kind === "problem") {
 		c.executionCtx.waitUntil(fillProblem(c.env, id));
+	}
+	if (entry.kind === "find") {
+		c.executionCtx.waitUntil(fillFind(c.env, id));
 	}
 	const [trail, children, linked] = await Promise.all([
 		ancestors(c.env, id),
@@ -291,7 +304,8 @@ app.post("/entries", async (c) => {
 	if (kind === "chapter" && parent?.kind !== "book") {
 		return bad(c, "Chapters belong to a book.");
 	}
-	const meta = JSON.stringify(input.meta ?? {});
+	const given = (input.meta ?? {}) as { url?: unknown };
+	const meta = JSON.stringify(kind === "find" ? findMeta(given) : given);
 	const body = typeof input.body === "string" ? input.body : "";
 	if (meta.length + body.length > MAX_META) {
 		return bad(c, "That's too large for one note. Split it, or attach it as a file.", 413);
@@ -303,6 +317,10 @@ app.post("/entries", async (c) => {
 		typeof input.id === "string" && UUID.test(input.id)
 			? input.id.toLowerCase()
 			: crypto.randomUUID();
+	const same = kind === "find" ? await knownFind(c.env, id, meta, body) : null;
+	if (same) {
+		return c.json(shape((await getEntry(c.env, same))!), 201);
+	}
 	const now = Date.now();
 	await c.env.DB.prepare(
 		`INSERT OR IGNORE INTO entries (id, kind, parent_id, topic, title, body, extra, meta, position, created_at, updated_at)
@@ -333,6 +351,9 @@ app.post("/entries", async (c) => {
 	}
 	if (kind === "problem") {
 		c.executionCtx.waitUntil(fillProblem(c.env, id));
+	}
+	if (kind === "find") {
+		c.executionCtx.waitUntil(fillFind(c.env, id));
 	}
 	return c.json(shape(saved), 201);
 });
@@ -423,9 +444,11 @@ app.put("/entries/:id/files/:role", async (c) => {
 		.first<{ id: string }>();
 	const fileId = crypto.randomUUID();
 	const readable =
-		entry.kind === "snippet" &&
+		// A skill's words are in the same place, so a picture added to one is left unread.
+		(entry.kind === "snippet" || (entry.kind === "find" && !entry.extra)) &&
 		mime.startsWith("image/") &&
 		mime !== "image/svg+xml" &&
+		mime !== "image/gif" &&
 		size < 8_000_000;
 	const bytes = readable ? await c.req.arrayBuffer() : null;
 	await c.env.FILES.put(fileId, bytes ?? c.req.raw.body, { httpMetadata: { contentType: mime } });
@@ -530,13 +553,20 @@ app.get("/entries/:id/related", async (c) => {
 		ids.filter((x) => !skip.has(x)),
 	);
 	// The other notes on this page and the other chapters of this book are already a click away.
-	const siblings = rows.filter((r) => !r.parent_id || r.parent_id !== entry.parent_id);
-	return c.json(siblings.slice(0, 5).map(shape));
+	const siblings = rows.filter(
+		(r) =>
+			(!r.parent_id || r.parent_id !== entry.parent_id) &&
+			// Notes suggest notes, and finds suggest finds.
+			(r.kind === "find") === (entry.kind === "find"),
+	);
+	return c.json(siblings.slice(0, 6).map(shape));
 });
 
 app.get("/search", async (c) => {
 	const q = (c.req.query("q") ?? "").slice(0, 300);
-	return c.json((await getMany(c.env, await search(c.env, q, 60))).map(shape));
+	const kind = c.req.query("kind") ?? "";
+	const rows = await getMany(c.env, await search(c.env, q, 60, kind));
+	return c.json(rows.filter((r) => !kind || r.kind === kind).map(shape));
 });
 
 app.post("/ask", async (c) => {

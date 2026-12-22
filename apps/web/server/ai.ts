@@ -99,7 +99,7 @@ export async function transcribe(
 						content: [
 							{
 								type: "text",
-								text: "This is a picture from someone's notes. Write out every word you can read, then one sentence saying what any diagram shows. Plain text only, no preamble.",
+								text: "This is a picture from someone's notes. Write out every word you can read, then one sentence saying what the picture or diagram shows. Plain text only, no preamble.",
 							},
 							{ type: "image_url", image_url: { url: `data:${mime};base64,${btoa(binary)}` } },
 						],

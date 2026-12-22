@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import type { Stroke } from "./ink.tsx";
 import type { Try } from "./problems.ts";
 
-export type Kind = "book" | "chapter" | "video" | "problem" | "note" | "snippet";
+import type { FindType } from "./finds.ts";
+
+export type Kind = "book" | "chapter" | "video" | "problem" | "note" | "snippet" | "find";
 export type SnippetType =
 	| "text"
 	| "quote"
@@ -11,12 +13,16 @@ export type SnippetType =
 	| "image"
 	| "code"
 	| "artifact"
-	| "link";
+	| "link"
+	// What a find is. Its ribbon goes by this; see "finds" in words.json.
+	| FindType;
 /** Where a snippet came from in a PDF. Rects are fractions of the page: x, y, width, height. */
 export type Anchor = { page: number; rects?: Array<[number, number, number, number]> };
 /** A chapter of a video, and the second it starts at. */
 export type Mark = { t: number; title: string };
 export type Meta = {
+	/** The width and height of a find's picture, so the wall can leave room before it loads. */
+	size?: [number, number];
 	type?: SnippetType;
 	anchor?: Anchor;
 	strokes?: Array<Stroke>;

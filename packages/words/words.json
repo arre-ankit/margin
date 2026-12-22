@@ -20,6 +20,11 @@
 			"many": "Problems",
 			"empty": "Share or paste a LeetCode link. Margin tells you when to solve it again."
 		},
+		"find": {
+			"one": "Find",
+			"many": "Finds",
+			"empty": "Keep things you love here: a screenshot, an animation, a link, a video, a skill."
+		},
 		"chapter": { "one": "Chapter", "many": "Chapters", "empty": "" },
 		"snippet": { "one": "Note", "many": "Notes", "empty": "" }
 	},
@@ -59,8 +64,32 @@
 		{ "id": "hint", "label": "Needed a hint", "days": [2] },
 		{ "id": "saw", "label": "Saw the answer", "days": [1] }
 	],
+	"finds": [
+		{ "id": "picture", "one": "Picture", "many": "Pictures", "color": "#ff7a5c" },
+		{ "id": "clip", "one": "Animation", "many": "Animations", "color": "#ffc53d" },
+		{ "id": "link", "one": "Link", "many": "Links", "color": "#6ea8ff" },
+		{ "id": "video", "one": "Video", "many": "Videos", "color": "#f29ad4" },
+		{ "id": "skill", "one": "Skill", "many": "Skills", "color": "#4cc38a" }
+	],
 	"words": {
 		"everything": "Everything",
+		"notes": "Notes",
+		"saveFind": "Save a find",
+		"findField": "Paste a link, or the words of a skill",
+		"whyLike": "What do you like about it?",
+		"whatILike": "What I like",
+		"sameFeeling": "Same feeling",
+		"searchFinds": "Search your finds",
+		"noFinds": "Nothing here yet",
+		"shuffle": "Shuffle",
+		"newest": "Newest first",
+		"dropFind": "Drop it to save it",
+		"chooseFile": "Choose a file",
+		"changePicture": "Change picture",
+		"notAFind": "Choose a picture or a video.",
+		"next": "Next",
+		"previous": "Previous",
+		"close": "Close",
 		"trash": "Trash",
 		"security": "Security",
 		"signOut": "Sign out",

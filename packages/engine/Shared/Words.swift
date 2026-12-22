@@ -5,6 +5,7 @@ enum Words {
 		"book": ("Book", "Books", "Search for a book to fill in its author and chapters."),
 		"video": ("Video", "Videos", "Share or paste a YouTube link. Its chapters fill in by themselves."),
 		"problem": ("Problem", "Problems", "Share or paste a LeetCode link. Margin tells you when to solve it again."),
+		"find": ("Find", "Finds", "Keep things you love here: a screenshot, an animation, a link, a video, a skill."),
 		"chapter": ("Chapter", "Chapters", ""),
 		"snippet": ("Note", "Notes", ""),
 	]
@@ -24,7 +25,32 @@ enum Words {
 		("hint", "Needed a hint", [2]),
 		("saw", "Saw the answer", [1]),
 	]
+	/// What a find can be, each with the color of its ribbon.
+	static let finds: [(id: String, one: String, many: String, color: UInt32)] = [
+		("picture", "Picture", "Pictures", 0xFF7A5C),
+		("clip", "Animation", "Animations", 0xFFC53D),
+		("link", "Link", "Links", 0x6EA8FF),
+		("video", "Video", "Videos", 0xF29AD4),
+		("skill", "Skill", "Skills", 0x4CC38A),
+	]
 	static let `everything` = "Everything"
+	static let `notes` = "Notes"
+	static let `saveFind` = "Save a find"
+	static let `findField` = "Paste a link, or the words of a skill"
+	static let `whyLike` = "What do you like about it?"
+	static let `whatILike` = "What I like"
+	static let `sameFeeling` = "Same feeling"
+	static let `searchFinds` = "Search your finds"
+	static let `noFinds` = "Nothing here yet"
+	static let `shuffle` = "Shuffle"
+	static let `newest` = "Newest first"
+	static let `dropFind` = "Drop it to save it"
+	static let `chooseFile` = "Choose a file"
+	static let `changePicture` = "Change picture"
+	static let `notAFind` = "Choose a picture or a video."
+	static let `next` = "Next"
+	static let `previous` = "Previous"
+	static let `close` = "Close"
 	static let `trash` = "Trash"
 	static let `security` = "Security"
 	static let `signOut` = "Sign out"

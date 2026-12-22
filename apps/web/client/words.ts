@@ -6,6 +6,7 @@ export const {
 	stages: STAGES,
 	watch: WATCH,
 	results: RESULTS,
+	finds: FINDS,
 	words: WORDS,
 } = shared;
 

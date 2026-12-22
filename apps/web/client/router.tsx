@@ -11,14 +11,15 @@ export const useUrl = () =>
 		window.location.origin,
 	);
 
-export function go(to: string, replace = false): void {
+/** Finds open over their wall, so the wall behind them stays where it was. */
+export function go(to: string, replace = false, stay = replace): void {
 	if (replace) {
 		history.replaceState(null, "", to);
 	} else {
 		history.pushState(null, "", to);
 	}
 	window.dispatchEvent(new PopStateEvent("popstate"));
-	if (!replace) {
+	if (!stay) {
 		window.scrollTo(0, 0);
 	}
 }

@@ -1,6 +1,6 @@
 # Margin
 
-A private library for all your notes: books with chapters and annotated PDFs, videos with timed notes, coding problems (first try, thinking, solution), pages about anything, and links between any of them. Use it to study, work, read, or keep whatever you want to remember.
+A private library for all your notes: books with chapters and annotated PDFs, videos with timed notes, coding problems (first try, thinking, solution), pages about anything, and links between any of them. Things you simply like (pictures, animations, links, videos, skills) have a side of their own, called Finds. Use it to study, work, read, or keep whatever you want to remember.
 
 It runs as a website, a Mac app, and an iPhone and iPad app, all showing the same notes. The website is live at https://notes.ankitkr.com.
 

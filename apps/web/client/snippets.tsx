@@ -14,11 +14,12 @@ import {
 	useApi,
 } from "./api.ts";
 import type { Entry, Kind, Meta } from "./api.ts";
+import { youtubeId } from "./finds.ts";
 import { DrawPad, InkPreview, toPng } from "./ink.tsx";
 import { markdownFrom, tableFromTabs } from "./rich.ts";
 import { A } from "./router.tsx";
 import { resultOf } from "./problems.ts";
-import { KINDS, RESULTS, WORDS } from "./words.ts";
+import { FINDS, KINDS, RESULTS, WORDS } from "./words.ts";
 
 export const KIND_LABEL: Record<Kind, string> = {
 	book: KINDS.book.one,
@@ -27,6 +28,7 @@ export const KIND_LABEL: Record<Kind, string> = {
 	problem: KINDS.problem.one,
 	note: KINDS.note.one,
 	snippet: KINDS.snippet.one,
+	find: KINDS.find.one,
 };
 export const clock = (t: number) => {
 	const s = Math.floor(t);
@@ -37,7 +39,11 @@ export const clock = (t: number) => {
 };
 /** Where an entry opens. A snippet opens inside the thing it was written in. */
 export const pathOf = (e: Entry) =>
-	e.kind === "snippet" && e.parent_id ? `/e/${e.parent_id}?note=${e.id}` : `/e/${e.id}`;
+	e.kind === "find"
+		? `/finds/${e.id}`
+		: e.kind === "snippet" && e.parent_id
+			? `/e/${e.parent_id}?note=${e.id}`
+			: `/e/${e.id}`;
 export function nameOf(e: Entry): string {
 	if (e.title) {
 		return e.title;
@@ -52,6 +58,11 @@ export function nameOf(e: Entry): string {
 		return text.length > 90 ? `${text.slice(0, 90)}…` : text;
 	}
 	const type = e.meta.type;
+	if (e.kind === "find") {
+		return e.meta.url
+			? hostOf(e.meta.url)
+			: (FINDS.find((f) => f.id === type)?.one ?? KINDS.find.one);
+	}
 	if (e.meta.result) {
 		return resultOf(e.meta.result)?.label ?? "";
 	}
@@ -91,12 +102,8 @@ export function Quote({ e }: { e: Entry }) {
 	);
 }
 
-export const youtubeId = (url: string) =>
-	/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/.exec(
-		url,
-	)?.[1];
-const oneUrl = (text: string) => /^https?:\/\/\S+$/.exec(text.trim())?.[0];
-const hostOf = (url: string) => {
+export const oneUrl = (text: string) => /^https?:\/\/\S+$/.exec(text.trim())?.[0];
+export const hostOf = (url: string) => {
 	try {
 		return new URL(url).hostname.replace(/^www\./, "");
 	} catch {
@@ -111,7 +118,7 @@ const titleOf = (slug: string) =>
 		.split("-")
 		.map((w) => (w[0] ?? "").toUpperCase() + w.slice(1))
 		.join(" ");
-const safeUrl = (url: string) => (/^https?:\/\//i.test(url) ? url : undefined);
+export const safeUrl = (url: string) => (/^https?:\/\//i.test(url) ? url : undefined);
 
 /** Make a video or problem from a pasted address, or null if it's neither. */
 export async function createFromUrl(url: string, topic: string | null): Promise<Entry | null> {

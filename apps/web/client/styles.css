@@ -1502,3 +1502,532 @@ blockquote.rich .md :is(h1, h2, h3, h4) {
 		animation: none;
 	}
 }
+
+/* Two sides: notes to learn from, and finds you just like. */
+.sides {
+	flex: none;
+	background: var(--sunk);
+	border-radius: 9px;
+	padding: 3px;
+}
+.top .sides {
+	flex: none;
+	gap: 2px;
+}
+.top .sides a {
+	padding: 4px 12px;
+	border-radius: 6px;
+}
+.top .sides a[aria-current] {
+	background: var(--card);
+}
+.other-side {
+	margin-bottom: 20px;
+	font-weight: 600;
+}
+.unseen {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+/* A quiet room, so the only color comes from what you saved and its ribbons. */
+[data-side="finds"] {
+	--ground: light-dark(#f7f7f8, #101012);
+	--card: light-dark(#ffffff, #1d1d20);
+	--sunk: light-dark(#e9e9ec, #26262a);
+	--ink: light-dark(#141416, #f2f2f4);
+	--soft: light-dark(#626269, #a0a0a9);
+	--line: light-dark(#d9d9de, #34343a);
+	--on-ribbon: #17171a;
+}
+[data-side="finds"] main {
+	padding-top: 0;
+}
+.hanger {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px 32px;
+	min-height: 84px;
+}
+.ribbons {
+	display: flex;
+	gap: 6px;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+/* Bookmarks hanging out of the top of the page. The one you're on hangs lower. */
+.ribbon,
+.ribbon[aria-pressed="true"] {
+	flex: none;
+	height: 44px;
+	padding: 6px 14px 12px;
+	border-radius: 0;
+	background: var(--ribbon, var(--ink));
+	color: var(--on-ribbon);
+	font-weight: 650;
+	clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 9px), 0 100%);
+	transition: height 0.32s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.ribbon:first-child {
+	color: var(--ground);
+}
+.ribbon:hover:not(:disabled) {
+	background: var(--ribbon, var(--ink));
+	height: 52px;
+}
+.ribbon[aria-pressed="true"],
+.ribbon[aria-pressed="true"]:hover {
+	height: 66px;
+	padding-top: 26px;
+}
+.ribbon:focus-visible {
+	outline-offset: -4px;
+	outline-color: var(--on-ribbon);
+}
+.ribbon:first-child:focus-visible {
+	outline-color: var(--ground);
+}
+.seek {
+	display: flex;
+	gap: 6px;
+	padding-top: 12px;
+	flex: 0 1 420px;
+}
+.find-wall {
+	display: grid;
+	gap: 20px;
+	align-items: start;
+}
+.find-wall > div {
+	display: grid;
+	gap: 26px;
+	min-width: 0;
+}
+.find {
+	position: relative;
+	display: block;
+	text-decoration: none;
+	border-radius: 14px;
+}
+.face {
+	display: block;
+	position: relative;
+	overflow: hidden;
+	border-radius: 14px;
+	background: var(--sunk);
+}
+.face :is(img, video) {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	object-position: top;
+}
+.face.words {
+	max-height: 320px;
+	padding: 20px 44px 0 18px;
+	background: var(--card);
+	font: 12.5px/1.65 var(--mono);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	color: var(--soft);
+	mask-image: linear-gradient(#000 65%, transparent);
+}
+.face.words b {
+	display: block;
+	margin-bottom: 10px;
+	color: var(--ink);
+	font: 750 22px/1.12 var(--ui);
+	letter-spacing: -0.025em;
+}
+.face.plain {
+	aspect-ratio: 4 / 3;
+	display: flex;
+	align-items: end;
+	padding: 18px;
+	background: var(--ribbon);
+	color: var(--on-ribbon);
+	font: 750 26px/1.05 var(--ui);
+	letter-spacing: -0.03em;
+	overflow-wrap: anywhere;
+}
+.mark-ribbon {
+	position: absolute;
+	top: 0;
+	right: 16px;
+	width: 18px;
+	height: 30px;
+	background: var(--ribbon);
+	clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 7px), 0 100%);
+	transition: height 0.32s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.face.plain + .mark-ribbon {
+	background: var(--on-ribbon);
+}
+:is(.find:hover, .find:focus-visible) .mark-ribbon {
+	height: 46px;
+}
+.caption {
+	display: grid;
+	gap: 2px;
+	padding: 10px 2px 0;
+	overflow-wrap: anywhere;
+}
+.caption strong {
+	font: 600 15px/1.35 var(--ui);
+	display: -webkit-box;
+	-webkit-line-clamp: 3;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+.play {
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	width: 52px;
+	height: 52px;
+	border-radius: 50%;
+	background: var(--ribbon);
+}
+.play::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	translate: 2px;
+	width: 16px;
+	height: 20px;
+	background: var(--on-ribbon);
+	clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.first-find {
+	display: grid;
+	justify-items: start;
+	gap: 10px;
+	max-width: 44ch;
+	padding: 8vh 0;
+	color: var(--soft);
+	font-size: 17px;
+}
+.first-find .lead {
+	color: var(--ink);
+	font: 750 34px/1.1 var(--ui);
+	letter-spacing: -0.03em;
+}
+.first-find button {
+	margin-top: 10px;
+}
+.drop-here {
+	position: fixed;
+	inset: 12px;
+	z-index: 40;
+	display: grid;
+	place-items: center;
+	border-radius: 20px;
+	border: 3px dashed var(--ink);
+	background: color-mix(in srgb, var(--ground) 88%, transparent);
+	font: 750 34px/1.1 var(--ui);
+	letter-spacing: -0.03em;
+	pointer-events: none;
+}
+/* One find, over the wall it came from. */
+.find-view {
+	width: calc(100vw - 48px);
+	max-width: 1360px;
+	height: calc(100dvh - 48px);
+	max-height: none;
+	padding: 0;
+	border-radius: 20px;
+	overflow: hidden;
+	background: var(--card);
+}
+.find-view::backdrop {
+	background: rgb(0 0 0 / 0.6);
+}
+.find-view[open] {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 380px;
+	animation: rise 0.26s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+@keyframes rise {
+	from {
+		opacity: 0;
+		transform: translateY(14px) scale(0.985);
+	}
+}
+.find-view > * + * {
+	margin-top: 0;
+}
+.find-stage {
+	display: grid;
+	place-items: center;
+	min-height: 0;
+	overflow: auto;
+	padding: 28px;
+	background: var(--sunk);
+}
+.find-stage :is(img, video) {
+	display: block;
+	max-width: 100%;
+	max-height: calc(100dvh - 104px);
+	border-radius: 10px;
+}
+.find-stage .plain {
+	width: min(520px, 100%);
+	font-size: 44px;
+	border-radius: 14px;
+}
+.find-player {
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	border: 0;
+	border-radius: 10px;
+	background: #000;
+}
+.poster,
+.poster:hover:not(:disabled) {
+	position: relative;
+	padding: 0;
+	background: none;
+}
+.find-words {
+	width: min(720px, 100%);
+	align-self: start;
+	padding: 28px 32px;
+	border-radius: 14px;
+	background: var(--card);
+	overflow-wrap: anywhere;
+}
+.find-side {
+	position: relative;
+	display: grid;
+	align-content: start;
+	gap: 26px;
+	padding: 16px 24px 28px;
+	overflow-y: auto;
+}
+.find-side > .row:first-child {
+	margin: 0 -10px -6px;
+}
+.find-side h3 {
+	margin: 0 0 6px;
+}
+.find-side textarea,
+.find-side textarea:focus {
+	border: 0;
+	padding: 4px 8px;
+	margin: 0 -8px;
+	width: calc(100% + 16px);
+	background: none;
+	border-radius: 8px;
+	resize: none;
+	max-height: none;
+}
+.find-side textarea:hover {
+	background: var(--sunk);
+}
+.find-side .find-name {
+	font: 750 26px/1.15 var(--ui);
+	letter-spacing: -0.025em;
+}
+.find-side .find-why {
+	font: 500 18px/1.45 var(--ui);
+}
+.types {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+.types button {
+	gap: 7px;
+	color: var(--soft);
+	padding: 6px 9px;
+}
+.types button::before {
+	content: "";
+	width: 9px;
+	height: 14px;
+	background: var(--ribbon);
+	clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 4px), 0 100%);
+}
+.types button[aria-pressed="true"] {
+	background: var(--sunk);
+	color: var(--ink);
+}
+.same {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 8px;
+}
+.same button {
+	display: block;
+	padding: 0;
+	border-radius: 9px;
+	text-align: left;
+	white-space: normal;
+}
+.same .face {
+	aspect-ratio: 1 !important;
+	border-radius: 9px;
+}
+.same .plain {
+	padding: 9px;
+	font-size: 13px;
+}
+.same .words {
+	padding: 9px;
+	font-size: 6px;
+}
+.same .words b {
+	font-size: 12px;
+	margin-bottom: 4px;
+}
+.same .play {
+	scale: 0.55;
+}
+.find-tools {
+	display: flex;
+	flex-wrap: wrap;
+	margin: 0 -10px;
+}
+.find-tools button:not(.danger) {
+	color: var(--soft);
+}
+.save-find form {
+	margin: 0;
+}
+.save-find h2 {
+	font: 750 22px/1.2 var(--ui);
+	letter-spacing: -0.025em;
+}
+.save-find .face {
+	display: grid;
+	place-items: center;
+	background: var(--sunk);
+}
+.save-find .face :is(img, video) {
+	width: auto;
+	height: auto;
+	max-width: 100%;
+	max-height: 280px;
+}
+.save-find .choose {
+	min-height: 84px;
+	border: 1.5px dashed var(--line);
+	border-radius: 10px;
+	color: var(--soft);
+}
+.finds input:focus,
+.save-find :is(input, textarea):focus {
+	outline: none;
+	border-color: var(--ink);
+}
+@media (max-width: 860px) {
+	.hanger {
+		flex-direction: column;
+		align-items: stretch;
+		margin-bottom: 20px;
+		gap: 0;
+	}
+	.ribbons {
+		height: 70px;
+		margin: 0 -16px;
+		padding: 0 16px;
+	}
+	.seek {
+		flex: none;
+		padding-top: 4px;
+	}
+	.find-wall {
+		gap: 12px;
+	}
+	.find-wall > div {
+		gap: 20px;
+	}
+	.find-view {
+		width: 100vw;
+		max-width: none;
+		height: 100dvh;
+		border-radius: 0;
+		margin: 0;
+	}
+	.find-view[open] {
+		display: block;
+		overflow-y: auto;
+	}
+	.find-stage {
+		padding: 0;
+		overflow: visible;
+	}
+	.find-stage :is(img, video) {
+		max-height: 62dvh;
+		border-radius: 0;
+	}
+	.find-stage .plain {
+		border-radius: 0;
+		width: 100%;
+	}
+	.find-words {
+		border-radius: 0;
+		padding: 20px 16px;
+	}
+	.find-side {
+		overflow: visible;
+		padding: 12px 16px 40px;
+	}
+}
+/* On a phone the shelves get a row of their own, under the switch. */
+@media (max-width: 700px) {
+	[data-side="notes"] {
+		--top: 98px;
+	}
+	.top {
+		flex-wrap: wrap;
+		gap: 0 8px;
+		align-content: center;
+	}
+	.top .sides {
+		margin-right: auto;
+	}
+	.top > .primary {
+		order: 1;
+	}
+	.top::before {
+		content: "";
+		order: 2;
+		flex: 0 0 100%;
+	}
+	.top > .button,
+	.top > button:not(.primary) {
+		order: 4;
+	}
+	.top .shelves {
+		order: 3;
+		flex: 1 1 60%;
+		min-width: 0;
+		margin-left: -10px;
+	}
+	.top .sides + .grow,
+	[data-side="finds"] .top::before,
+	[data-side="finds"] .top > :is(.button, button:not(.primary)),
+	.roomy {
+		display: none;
+	}
+}
+@media (min-width: 701px) {
+	.tight {
+		display: none;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.ribbon,
+	.mark-ribbon {
+		transition: none;
+	}
+	.find-view[open] {
+		animation: none;
+	}
+}

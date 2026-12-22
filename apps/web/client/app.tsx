@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, create, useApi } from "./api.ts";
 import type { Entry, Kind } from "./api.ts";
 import { BookFields } from "./book-search.tsx";
 import { chapterLines } from "./chapters.ts";
 import { EntryView, Peek } from "./entry.tsx";
+import { Finds } from "./finds-view.tsx";
 import { A, go, useUrl } from "./router.tsx";
 import { Trash } from "./trash.tsx";
 import { againAt, day, isDue } from "./problems.ts";
@@ -59,6 +60,10 @@ export function App() {
 		);
 	}, [open]);
 	useEffect(() => setPeek(null), [url.pathname]);
+	const onFinds = /^\/finds(?:\/|$)/.test(url.pathname);
+	useLayoutEffect(() => {
+		document.documentElement.dataset.side = onFinds ? "finds" : "notes";
+	}, [onFinds]);
 
 	if (locked) {
 		return (
@@ -85,16 +90,28 @@ export function App() {
 				<A href="/" className="wordmark">
 					{import.meta.env.DEV ? "Margin Local" : "Margin"}
 				</A>
-				<nav aria-label="Main">
-					<A href="/" aria-current={path === "/" || topic ? "page" : undefined}>
-						{WORDS.everything}
+				<nav className="sides" aria-label="Side">
+					<A href="/" aria-current={onFinds ? undefined : "true"}>
+						{WORDS.notes}
 					</A>
-					{SHELVES.map((s) => (
-						<A key={s.path} href={s.path} aria-current={shelf === s ? "page" : undefined}>
-							{s.label}
-						</A>
-					))}
+					<A href="/finds" aria-current={onFinds ? "true" : undefined}>
+						{KINDS.find.many}
+					</A>
 				</nav>
+				{onFinds ? (
+					<span className="grow" />
+				) : (
+					<nav className="shelves" aria-label="Main">
+						<A href="/" aria-current={path === "/" || topic ? "page" : undefined}>
+							{WORDS.everything}
+						</A>
+						{SHELVES.map((s) => (
+							<A key={s.path} href={s.path} aria-current={shelf === s ? "page" : undefined}>
+								{s.label}
+							</A>
+						))}
+					</nav>
+				)}
 				<A href="/trash" className="button" aria-current={path === "/trash" ? "page" : undefined}>
 					{WORDS.trash}
 				</A>
@@ -103,13 +120,34 @@ export function App() {
 						{WORDS.security}
 					</button>
 				)}
-				<button type="button" className="primary" onClick={() => setAdding(shelf?.kind ?? "note")}>
-					{WORDS.new}
+				<button
+					type="button"
+					className="primary"
+					onClick={() =>
+						onFinds
+							? window.dispatchEvent(new Event("save-find"))
+							: setAdding(shelf?.kind ?? "note")
+					}
+				>
+					{onFinds ? (
+						<>
+							<span className="roomy">{WORDS.saveFind}</span>
+							<span className="tight">{WORDS.save}</span>
+						</>
+					) : (
+						WORDS.new
+					)}
 				</button>
 			</header>
 			<div className={peek ? "stage with-peek" : "stage"}>
 				<main>
-					{id ? (
+					{onFinds ? (
+						<Finds
+							id={path.slice(7) || null}
+							q={url.searchParams.get("q") ?? ""}
+							only={url.searchParams.get("only") ?? ""}
+						/>
+					) : id ? (
 						<EntryView key={id} id={id} note={url.searchParams.get("note")} onPeek={setPeek} />
 					) : path === "/trash" ? (
 						<Trash />
@@ -296,9 +334,10 @@ function Everything({ topic, ai, q }: { topic: string | null; ai: boolean; q: st
 	const recent = list.data ?? [];
 	const all = [...recent, ...older.filter((o) => !recent.some((r) => r.id === o.id))];
 	const items = q
-		? (found.data ?? []).filter((e) => !topic || e.topic === topic)
+		? (found.data ?? []).filter((e) => e.kind !== "find" && (!topic || e.topic === topic))
 		: all.filter((e) => e.kind !== "chapter" && !isBareTry(e));
 	const error = q ? found.error : list.error;
+	const finds = q && !topic ? (found.data ?? []).filter((e) => e.kind === "find").length : 0;
 	return (
 		<>
 			<div className="search">
@@ -360,6 +399,13 @@ function Everything({ topic, ai, q }: { topic: string | null; ai: boolean; q: st
 				</section>
 			)}
 			{error && <p className="error">{error}</p>}
+			{finds > 0 && (
+				<p className="other-side">
+					<A href={`/finds?q=${encodeURIComponent(q)}`}>
+						{finds} {finds === 1 ? KINDS.find.one : KINDS.find.many} →
+					</A>
+				</p>
+			)}
 			{q && found.data && !items.length && <p className="muted">Nothing matches “{q}”.</p>}
 			<Wall
 				items={items}

@@ -8,7 +8,7 @@ export const SWIFT = join(ROOT, "packages/engine/Shared/Words.swift");
 const text = (s) => JSON.stringify(s);
 
 export function swift() {
-	const { kinds, stages, watch, results, words } = JSON.parse(
+	const { kinds, stages, watch, results, finds, words } = JSON.parse(
 		readFileSync(join(ROOT, "packages/words/words.json"), "utf8"),
 	);
 	return `// Made from packages/words/words.json by \`npm run words\`. Change the words there, not here.
@@ -26,6 +26,10 @@ ${watch.map((w) => `\t\t(${text(w.id)}, ${text(w.label)}),`).join("\n")}
 	]
 	static let results: [(id: String, label: String, days: [Int])] = [
 ${results.map((r) => `\t\t(${text(r.id)}, ${text(r.label)}, [${r.days.join(", ")}]),`).join("\n")}
+	]
+	/// What a find can be, each with the color of its ribbon.
+	static let finds: [(id: String, one: String, many: String, color: UInt32)] = [
+${finds.map((f) => `\t\t(${text(f.id)}, ${text(f.one)}, ${text(f.many)}, 0x${f.color.slice(1).toUpperCase()}),`).join("\n")}
 	]
 ${Object.entries(words)
 	.map(([id, w]) => `\tstatic let \`${id}\` = ${text(w)}`)

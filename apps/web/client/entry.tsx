@@ -85,10 +85,18 @@ export function EntryView({
 		[data, id],
 	);
 
+	// Links from the apps don't know which side something is on.
+	const isFind = data?.entry.kind === "find";
+	useEffect(() => {
+		if (isFind) {
+			go(`/finds/${id}`, true);
+		}
+	}, [isFind, id]);
+
 	if (error) {
 		return <p className="error">{error}</p>;
 	}
-	if (!data) {
+	if (!data || isFind) {
 		return null;
 	}
 	const { entry, trail, chapters, snippets, links } = data;
