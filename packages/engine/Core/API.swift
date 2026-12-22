@@ -58,9 +58,11 @@ public actor API {
 		let failure = try? JSONDecoder().decode(Failure.self, from: data)
 		switch status {
 		case 200..<300: return data
-		case 401, 429, 503: throw APIError.locked(failure?.error ?? "Margin is locked.")
+		case 401, 503: throw APIError.locked(failure?.error ?? "Margin is locked.")
 		// Only Margin's own answer means the page is gone; anything else is a wrong address.
 		case 404 where failure != nil: throw APIError.gone
+		// A limit passes, so whatever is waiting stays waiting.
+		case 429: throw APIError.server(failure?.error ?? "Margin asked to wait. Try again later.")
 		case 400, 413: throw APIError.refused(failure?.error ?? "Margin didn't accept that.")
 		default: throw APIError.server(failure?.error ?? "Margin answered with error \(status). Check the address in Settings.")
 		}
@@ -71,11 +73,10 @@ public actor API {
 	{
 		do {
 			return try await once(path, method, body, type)
-		} catch APIError.locked(let why) {
+		} catch APIError.locked {
 			guard let code = passcode(), !code.isEmpty else {
 				throw APIError.locked("Add your passcode in Settings.")
 			}
-			guard why != "Too many tries. Wait 15 minutes." else { throw APIError.locked(why) }
 			_ = try await once("/login", "POST", try JSONEncoder().encode(["passcode": code]), "application/json")
 			return try await once(path, method, body, type)
 		}

@@ -148,6 +148,20 @@ final class OutboxTests: XCTestCase {
 		XCTAssertTrue(FakeMargin.bodies[0].contains(#""extra":"Faults are not failures""#))
 	}
 
+	func testADailyLimitKeepsThePictureWaiting() async throws {
+		let outbox = try Outbox(folder: folder)
+		try await outbox.add(Capture(kind: .image, text: "", page: page), image: Data([1]))
+		FakeMargin.answer = { $0.httpMethod == "PUT" ? (429, #"{"error":"That's today's limit for uploads."}"#) : (200, "{}") }
+		let today = await outbox.flush(api)
+		XCTAssertEqual(today?.waiting, 1)
+		XCTAssertEqual(today?.error, .server("That's today's limit for uploads."))
+		// A limit isn't a lock, so the passcode isn't sent again.
+		XCTAssertFalse(FakeMargin.seen.contains("POST /api/login"))
+		FakeMargin.answer = { _ in (200, "{}") }
+		let tomorrow = await outbox.flush(api)
+		XCTAssertEqual(tomorrow?.sent.count, 1)
+	}
+
 	func testPhotosAreSentAsPhotos() async throws {
 		var types: [String] = []
 		FakeMargin.answer = { r in

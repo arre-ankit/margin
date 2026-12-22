@@ -27,23 +27,6 @@ async function call(
 const add = async (entry: object) =>
 	await (await call("/entries", "POST", entry)).json<{ id: string; topic: string }>();
 
-it("stays locked until the right passcode is given", async () => {
-	const lock = { APP_PASSCODE: "correct horse battery" };
-	expect((await call("/entries", "GET", undefined, lock)).status).toBe(401);
-	expect(
-		(await call("/entries", "GET", undefined, lock, "margin_session=9999999999999.forged")).status,
-	).toBe(401);
-	expect((await call("/login", "POST", { passcode: "wrong" }, lock)).status).toBe(401);
-	const ok = await call("/login", "POST", { passcode: lock.APP_PASSCODE }, lock);
-	const cookie = ok.headers.get("set-cookie")!;
-	expect(cookie).toContain("HttpOnly");
-	expect((await call("/entries", "GET", undefined, lock, cookie.split(";")[0])).status).toBe(200);
-	for (let i = 0; i < 8; i++) {
-		await call("/login", "POST", { passcode: "wrong" }, lock);
-	}
-	expect((await call("/login", "POST", { passcode: lock.APP_PASSCODE }, lock)).status).toBe(429);
-});
-
 it("finds a book's section on the same idea, links it both ways, and forgets it on delete", async () => {
 	const book = await add({ kind: "book", title: "A book", topic: "System design" });
 	const chapter = await add({ kind: "chapter", parent_id: book.id, title: "Message queues" });

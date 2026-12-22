@@ -1,8 +1,10 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { answer, CLOSE, index, LOOSE, nearest, searchableText, transcribe } from "./ai.ts";
-import { login, logout, requireSession } from "./auth.ts";
+import { forgetOld, login, logout, logoutEverywhere, requireSession } from "./auth.ts";
 import { findBooks, findChapters } from "./books.ts";
+import { allowed, overLimit, ownSiteOnly } from "./limits.ts";
 import {
 	addOptions,
 	addPasskey,
@@ -149,16 +151,25 @@ app.onError((error, c) => {
 	console.error(error);
 	return c.json({ error: "Something went wrong on the server. Try again." }, 500);
 });
-app.post("/login", login);
-app.post("/logout", logout);
-app.post("/passkeys/open/options", openOptions);
-app.post("/passkeys/open", openWithPasskey);
+app.use("*", ownSiteOnly);
+
+// Open to strangers, so these only ever read something small.
+const small = bodyLimit({
+	maxSize: 16 * 1024,
+	onError: (c) => c.json({ error: "Too large." }, 413),
+});
+app.post("/login", small, login);
+app.post("/logout", small, logout);
+app.post("/passkeys/open/options", small, openOptions);
+app.post("/passkeys/open", small, openWithPasskey);
 app.use("*", requireSession);
 
 app.get("/passkeys", listPasskeys);
 app.post("/passkeys/options", addOptions);
 app.post("/passkeys", addPasskey);
 app.delete("/passkeys/:id", removePasskey);
+
+app.post("/logout/everywhere", logoutEverywhere);
 
 app.get("/session", (c) =>
 	c.json({ ok: true, ai: Boolean(c.env.AI), locked: Boolean(c.env.APP_PASSCODE) }),
@@ -357,6 +368,9 @@ app.post("/trash/:id/restore", async (c) =>
 		: bad(c, "This is no longer in the trash.", 404),
 );
 app.delete("/trash/:id", async (c) => {
+	if (!(await allowed(c.env, "destroyed"))) {
+		return overLimit(c, "deleting for good");
+	}
 	await destroy(c.env, [c.req.param("id")]);
 	return c.json({ ok: true });
 });
@@ -381,6 +395,9 @@ app.put("/entries/:id/files/:role", async (c) => {
 	if (!entry) {
 		return bad(c, "This no longer exists.", 404);
 	}
+	if (!(await allowed(c.env, "uploads", size))) {
+		return overLimit(c, "uploads");
+	}
 	const old = await c.env.DB.prepare("SELECT id FROM files WHERE entry_id = ? AND role = ?")
 		.bind(id, role)
 		.first<{ id: string }>();
@@ -401,7 +418,7 @@ app.put("/entries/:id/files/:role", async (c) => {
 	if (old) {
 		c.executionCtx.waitUntil(c.env.FILES.delete(old.id));
 	}
-	if (bytes) {
+	if (bytes && c.env.AI && (await allowed(c.env, "pictures"))) {
 		c.executionCtx.waitUntil(transcribe(c.env, id, bytes, mime));
 	}
 	return c.json(shape((await getEntry(c.env, id))!), 201);
@@ -510,6 +527,9 @@ app.post("/ask", async (c) => {
 	if (!c.env.AI) {
 		return bad(c, "Asking your notes works once the app is on Cloudflare.");
 	}
+	if (!(await allowed(c.env, "questions"))) {
+		return overLimit(c, "questions");
+	}
 	const ids = (await similar(c.env, question, LOOSE)).slice(0, 14);
 	const sources = (await getMany(c.env, ids)).filter((s) => searchableText(s).length > 20);
 	if (!sources.length) {
@@ -560,5 +580,7 @@ app.notFound((c) => c.json({ error: "Not found." }, 404));
 
 export default {
 	fetch: app.fetch,
-	scheduled: (_event, env) => emptyOld(env),
+	scheduled: async (_event, env) => {
+		await Promise.all([emptyOld(env), forgetOld(env)]);
+	},
 } satisfies ExportedHandler<Bindings>;

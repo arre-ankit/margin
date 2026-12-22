@@ -7,7 +7,7 @@ import {
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
 import type { Context } from "hono";
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
-import { startSession } from "./auth.ts";
+import { lockOf, startSession } from "./auth.ts";
 import type { Bindings } from "./types.ts";
 
 type C = Context<{ Bindings: Bindings }>;
@@ -66,13 +66,17 @@ async function spend(env: Bindings, challenge: string): Promise<boolean> {
 
 export async function listPasskeys(c: C): Promise<Response> {
 	const { results } = await c.env.DB.prepare(
-		"SELECT id, name, created_at, used_at FROM passkeys ORDER BY created_at",
-	).all();
+		"SELECT id, name, created_at, used_at FROM passkeys WHERE lock = ? ORDER BY created_at",
+	)
+		.bind(await lockOf(c.env))
+		.all();
 	return c.json(results);
 }
 
 export async function addOptions(c: C): Promise<Response> {
-	const { results } = await c.env.DB.prepare("SELECT id FROM passkeys").all<{ id: string }>();
+	const { results } = await c.env.DB.prepare("SELECT id FROM passkeys WHERE lock = ?")
+		.bind(await lockOf(c.env))
+		.all<{ id: string }>();
 	const options = await generateRegistrationOptions({
 		rpName: "Margin",
 		rpID: site(c).hostname,
@@ -112,7 +116,7 @@ export async function addPasskey(c: C): Promise<Response> {
 	const { credential } = result.registrationInfo;
 	const name = typeof input.name === "string" && input.name.trim() ? input.name.trim() : "Device";
 	await c.env.DB.prepare(
-		"INSERT INTO passkeys (id, public_key, counter, transports, name, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO passkeys (id, public_key, counter, transports, name, created_at, lock) VALUES (?, ?, ?, ?, ?, ?, ?)",
 	)
 		.bind(
 			credential.id,
@@ -121,6 +125,7 @@ export async function addPasskey(c: C): Promise<Response> {
 			JSON.stringify(credential.transports ?? []),
 			name.slice(0, 60),
 			Date.now(),
+			await lockOf(c.env),
 		)
 		.run();
 	return c.json({ ok: true }, 201);
@@ -156,9 +161,9 @@ export async function openWithPasskey(c: C): Promise<Response> {
 		return refuse();
 	}
 	const row = await c.env.DB.prepare(
-		"SELECT id, public_key, counter, transports FROM passkeys WHERE id = ?",
+		"SELECT id, public_key, counter, transports FROM passkeys WHERE id = ? AND lock = ?",
 	)
-		.bind(response.id)
+		.bind(response.id, await lockOf(c.env))
 		.first<PasskeyRow>();
 	if (!row) {
 		return refuse();

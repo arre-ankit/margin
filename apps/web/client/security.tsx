@@ -114,6 +114,10 @@ export function SecurityDialog({ onClose }: { onClose: () => void }) {
 					</li>
 				))}
 			</ul>
+			<p className="muted">
+				The Mac and iPhone apps remember your passcode, so they sign themselves back in. If you lose
+				a device, change the passcode: that signs out every device and removes every Face ID.
+			</p>
 			<div className="row">
 				<span className="grow" />
 				<button
@@ -125,8 +129,18 @@ export function SecurityDialog({ onClose }: { onClose: () => void }) {
 						)
 					}
 				>
-					Sign out here
+					{WORDS.signOut}
 				</button>
+				<DeleteButton
+					label={WORDS.signOutEverywhere}
+					sureLabel={WORDS.signOutEverywhereSure}
+					onDelete={() =>
+						api("/logout/everywhere", "POST").then(
+							() => window.location.reload(),
+							(error_: Error) => setError(error_.message),
+						)
+					}
+				/>
 			</div>
 		</dialog>
 	);

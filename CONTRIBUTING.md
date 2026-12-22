@@ -5,6 +5,7 @@
 - [Make a change](#make-a-change)
 - [Publish](#publish)
 - [Back up and restore](#back-up-and-restore)
+- [Security](#security)
 - [The website and server](#the-website-and-server)
 - [The Mac app](#the-mac-app)
 - [The iPhone and iPad app](#the-iphone-and-ipad-app)
@@ -125,13 +126,33 @@ Add `--local` to either for the local library.
 - Deleted things stay in the Trash for 30 days, then are removed for good.
 - Backups leave out Face ID and Touch ID keys. After a full loss, sign in with the passcode and set them up again.
 
+## Security
+
+Everything except signing in and out needs a sign-in. Until `APP_PASSCODE` is set, the live server refuses every request.
+
+| What                         | Limit                                                                            |
+| ---------------------------- | -------------------------------------------------------------------------------- |
+| Wrong passcodes, one network | 5, then a 15-minute wait that doubles each time. The same wrong one counts once. |
+| Wrong passcodes, everyone    | 50 a day, then only Face ID and devices already signed in                        |
+| Uploads                      | 5 GB a day                                                                       |
+| Questions to the AI          | 200 a day                                                                        |
+| Pictures read by the AI      | 300 a day. After that they're saved, but not read.                               |
+| Deleting for good            | 50 a day                                                                         |
+
+Daily limits start again at midnight UTC, and are in `apps/web/server/limits.ts`. Sign-in limits are in `auth.ts`.
+
+- **Sign out** ends that sign-in for good. **Sign out everywhere** ends all of them, but the Mac and iPhone apps remember the passcode and sign themselves back in.
+- **To change the passcode,** edit `apps/web/.env.production.local` and publish. Every device is signed out and every Face ID on the website is removed. Then enter it once on each device. Notes saved meanwhile wait on the device.
+- **If you lose a device,** change the passcode.
+- Changes are only taken from Margin's own pages, so another website can't use your sign-in.
+
+To try the lock locally, put `APP_PASSCODE=anything` in `apps/web/.env.locked` and run `npm run dev:locked`.
+
 ## The website and server
 
 `apps/web` is published as one thing: `client/` is the interface (React), `server/` is the API (Hono on a Cloudflare Worker), and `migrations/` is the database.
 
-- Until `APP_PASSCODE` is set, the live server refuses every request.
 - Face ID and Touch ID on the website only work at the address where they were set up.
-- To try the lock screen locally, put `APP_PASSCODE=anything` in `apps/web/.env.locked` and run `npx cf dev --mode locked` in `apps/web`.
 - Adding a book looks it up in Open Library, and takes the chapters from the Library of Congress or Open Library. Both are free and need no key. The server asks them, not your device. The Library of Congress only offers plain HTTP, and it's sent the title and the author's surname.
 
 ## The Mac app

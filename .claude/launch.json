@@ -1,6 +1,17 @@
 {
 	"version": "0.0.1",
 	"configurations": [
-		{ "name": "margin", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 5173 }
+		{
+			"name": "margin",
+			"runtimeExecutable": "npm",
+			"runtimeArgs": ["run", "dev"],
+			"port": 5173
+		},
+		{
+			"name": "margin-locked",
+			"runtimeExecutable": "npm",
+			"runtimeArgs": ["run", "dev:locked"],
+			"port": 5173
+		}
 	]
 }

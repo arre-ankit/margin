@@ -5,6 +5,7 @@
 	"scripts": {
 		"dev": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local && cf dev",
 		"dev:ai": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local && cf dev --mode ai",
+		"dev:locked": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local && cf dev --mode locked",
 		"build": "cf build",
 		"check": "cf workers types && vp check",
 		"typecheck": "cf workers types && vp check --no-fmt --no-lint",
