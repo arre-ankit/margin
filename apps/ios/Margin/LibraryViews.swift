@@ -1,18 +1,25 @@
 import MarginCore
 import SwiftUI
 
+extension View {
+	/// A scroll view is only as wide as what's in it, so an empty one would squeeze its "nothing here" message into a strip.
+	func fillsScreen() -> some View { frame(maxWidth: .infinity, maxHeight: .infinity).background(Look.ground) }
+}
+
 struct HomeView: View {
 	var topic: String?
 	@ObservedObject private var store = Store.shared
 	@Environment(\.horizontalSizeClass) private var size
+	@Environment(\.open) private var open
 	@State private var limit = 60
+	@State private var creating = false
 	var body: some View {
 		let all = store.entries.filter { $0.kind != "chapter" && (topic == nil || $0.topic == topic) }
 		ScrollView {
 			Wall(items: Array(all.prefix(limit)), columns: size == .regular ? 3 : 1).padding(.horizontal, 16).padding(.top, 4)
 			if all.count > limit { Button(Words.showMore) { limit += 60 }.buttonStyle(.glass).padding() }
 		}
-		.background(Look.ground)
+		.fillsScreen()
 		.overlay {
 			if all.isEmpty {
 				ContentUnavailableView(
@@ -21,6 +28,11 @@ struct HomeView: View {
 			}
 		}
 		.navigationTitle(topic ?? Words.everything)
+		.toolbar {
+			// Everything already has a + from its tab.
+			if topic != nil { ToolbarItem(placement: .topBarTrailing) { Button(Words.new, systemImage: "plus") { creating = true } } }
+		}
+		.sheet(isPresented: $creating) { NewPageSheet(kind: .page, inTopic: topic) { open($0) } }
 		.refreshable { await store.sync() }
 	}
 }
@@ -197,7 +209,7 @@ struct ShelfView: View {
 			}
 			.padding(16)
 		}
-		.background(Look.ground)
+		.fillsScreen()
 		.overlay {
 			if all.isEmpty {
 				ContentUnavailableView {
@@ -205,7 +217,7 @@ struct ShelfView: View {
 				} description: {
 					Text(kind.empty)
 				} actions: {
-					Button("\(Words.new) \(kind.one.lowercased())") { creating = true }.buttonStyle(.glassProminent)
+					Button("\(Words.new) \(kind.one.lowercased())") { creating = true }.buttonStyle(.glassProminent).foregroundStyle(Look.ground)
 				}
 			}
 		}

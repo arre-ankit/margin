@@ -3,6 +3,7 @@ import SwiftUI
 
 struct NewPageSheet: View {
 	@State var kind: Kind
+	var inTopic: String?
 	let onMade: (Entry) -> Void
 	@ObservedObject private var store = Store.shared
 	@Environment(\.dismiss) private var dismiss
@@ -55,7 +56,10 @@ struct NewPageSheet: View {
 				}
 			}
 		}
-		.onAppear { typing = true }
+		.onAppear {
+			typing = true
+			if topic.isEmpty, let inTopic { topic = inTopic }
+		}
 		.onChange(of: kind) { error = "" }
 		.task(id: [kind.id, name]) { await search() }
 	}

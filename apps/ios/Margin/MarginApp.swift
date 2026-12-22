@@ -100,7 +100,7 @@ struct WelcomeView: View {
 				.padding(16).background(Look.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 			if !trouble.isEmpty { Text(trouble).foregroundStyle(.red) }
 			Button(action: enter) { Text(busy ? "Opening…" : "Open").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6) }
-				.buttonStyle(.glassProminent).disabled(passcode.isEmpty || busy)
+				.buttonStyle(.glassProminent).foregroundStyle(passcode.isEmpty || busy ? Color.secondary : Look.ground).disabled(passcode.isEmpty || busy)
 			Spacer()
 			Spacer()
 		}
