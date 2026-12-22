@@ -71,8 +71,8 @@ public struct Capture: Codable, Equatable, Sendable {
 				// Without a title, Margin fills in the real one once it has looked the problem up.
 				title: details?.title ?? Self.title(slug), meta: meta, pending: true))
 	}
-	/// Something you like: a link, a file (its kind in `media`), or the words of a skill.
-	public static func find(_ type: String, title: String = "", why: String = "", url: String? = nil, words: String = "", media: String? = nil, size: [Double]? = nil)
+	/// Something you like: a link, a file (its kind in `media`), or some words. Without a type, Margin picks one once it has read the page.
+	public static func find(_ type: String?, title: String = "", why: String = "", url: String? = nil, words: String = "", media: String? = nil, size: [Double]? = nil)
 		-> Capture
 	{
 		var meta = Meta()

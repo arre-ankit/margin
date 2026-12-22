@@ -4,10 +4,16 @@ import ImageIO
 
 /// Gets a recording ready to keep: small enough to send, and in a form every browser and phone can play.
 public enum Clip {
-	public static func isGIF(_ file: URL) -> Bool {
-		guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
+	public static func isGIF(_ file: URL) -> Bool { start(file).starts(with: Data("GIF8".utf8)) }
+	/// A recording or a GIF, rather than a still picture.
+	public static func moves(_ file: URL) -> Bool {
+		let start = start(file)
+		return start.starts(with: Data("GIF8".utf8)) || start.dropFirst(4) == Data("ftyp".utf8)
+	}
+	private static func start(_ file: URL) -> Data {
+		guard let handle = try? FileHandle(forReadingFrom: file) else { return Data() }
 		defer { try? handle.close() }
-		return (try? handle.read(upToCount: 4)) == Data("GIF8".utf8)
+		return (try? handle.read(upToCount: 8)) ?? Data()
 	}
 	/// The width and height of a picture, moving or not.
 	public static func size(ofPicture data: Data) -> [Double]? {

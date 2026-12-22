@@ -16,11 +16,11 @@ struct Ribbon: Shape {
 	}
 }
 
-/// What a find is, and the color of its ribbon.
+/// Why you kept a find, and the color of its ribbon.
 struct FindType: Identifiable, Hashable {
 	let id: String, one: String, many: String, color: Color
 	static let all = Words.finds.map { FindType(id: $0.id, one: $0.one, many: $0.many, color: Look.adaptive($0.color, $0.color)) }
-	static func of(_ id: String?) -> FindType { all.first { $0.id == id } ?? all[0] }
+	static func of(_ id: String?) -> FindType { all.first { $0.id == id } ?? all.last! }
 	/// Written on any ribbon.
 	static let ink = Look.adaptive(0x17171A, 0x17171A)
 }
@@ -40,11 +40,11 @@ struct FindDraft: Identifiable {
 	var thing: Thing?
 	var source: Source?
 
-	/// A lone address is a link. Any other words are a skill.
+	/// A lone address is a link, and so is the command that installs a skill.
 	static func text(_ text: String) -> Thing? {
 		let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
 		if text.isEmpty { return nil }
-		return (Paste.link(text) ?? only(text)).map { .link($0.absoluteString) } ?? .words(text)
+		return (Paste.page(ofCommand: text) ?? Paste.link(text) ?? only(text)).map { .link($0.absoluteString) } ?? .words(text)
 	}
 	/// Apps like to add a few words around the address they share.
 	private static func only(_ text: String) -> URL? {
@@ -52,16 +52,16 @@ struct FindDraft: Identifiable {
 		let found = finder.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap(\.url).filter { $0.scheme?.hasPrefix("http") == true }
 		return found.count == 1 ? found[0] : nil
 	}
-	static func type(_ thing: Thing?) -> String {
+	/// The tab it belongs under, or nothing if the page has to be read first.
+	static func type(_ thing: Thing?) -> String? {
 		switch thing {
 		case .link(let url): Paste.find(url)
-		case .words: "skill"
-		case .clip: "clip"
-		case .picture, nil: "picture"
+		case .words(let words): Paste.isSkill(words) ? "skill" : "random"
+		case .clip, .picture, nil: "inspiration"
 		}
 	}
 	/// Puts it in the outbox. Recordings are made smaller first, which can take a moment.
-	static func save(_ thing: Thing, type: String, why: String, source: Source? = nil, to outbox: Outbox) async throws {
+	static func save(_ thing: Thing, type: String?, why: String, source: Source? = nil, to outbox: Outbox) async throws {
 		func find(url: String? = nil, title: String = "", words: String = "", media: String? = nil, size: [Double]? = nil) -> Capture {
 			var made = Capture.find(type, title: title, why: why, url: url, words: words, media: media, size: size)
 			made.made?.meta.source = source
@@ -69,7 +69,7 @@ struct FindDraft: Identifiable {
 		}
 		switch thing {
 		case .link(let url): try await outbox.add(find(url: url))
-		case .words(let words): try await outbox.add(find(title: Paste.name(ofSkill: words), words: words))
+		case .words(let words): try await outbox.add(find(title: Paste.isSkill(words) ? Paste.name(ofSkill: words) : "", words: words))
 		case .picture(let data):
 			let isPhoto = data.starts(with: [0xFF, 0xD8])
 			try await outbox.add(find(media: isPhoto ? "image/jpeg" : "image/png", size: Clip.size(ofPicture: data)), image: data)
@@ -85,7 +85,7 @@ struct FindDraft: Identifiable {
 	}
 }
 
-/// Pick a ribbon.
+/// Pick a ribbon. Empty means nobody has yet.
 struct FindTypes: View {
 	@Binding var type: String
 	var body: some View {

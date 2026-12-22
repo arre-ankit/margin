@@ -130,8 +130,10 @@ extension Entry {
 	@MainActor var hasFile: Bool { file("media") != nil || (pending && FileManager.default.fileExists(atPath: Store.shared.outbox.picture(id).path)) }
 	@MainActor var isMoving: Bool {
 		if let mime = files.first(where: { $0.role == "media" })?.mime { return mime.hasPrefix("video/") || mime == "image/gif" }
-		return meta.type == "clip" && hasFile
+		return pending && Clip.moves(Store.shared.outbox.picture(id))
 	}
+	/// Words you kept, with no page or picture behind them.
+	@MainActor var isWords: Bool { !extra.isEmpty && meta.url == nil && !hasFile }
 	/// Width over height. A very tall screenshot shows its top, so it doesn't take over the wall.
 	fileprivate var shape: CGFloat? {
 		guard let size = meta.size, size.count == 2, size[0] > 0, size[1] > 0 else { return nil }
@@ -165,14 +167,14 @@ struct FindFace: View {
 				}
 			}
 			.overlay {
-				if e.meta.type == "video" {
+				if e.meta.url.map(Paste.plays) == true {
 					Image(systemName: "play.fill").font(.system(size: small ? 11 : 17)).foregroundStyle(FindType.ink)
 						.frame(width: small ? 28 : 46, height: small ? 28 : 46).background(type.color, in: Circle()).accessibilityHidden(true)
 				}
 			}
 		} else if !e.extra.isEmpty {
 			VStack(alignment: .leading, spacing: small ? 4 : 10) {
-				Text(e.name).font(Look.loud(small ? 12 : 20)).lineLimit(3)
+				if !e.title.isEmpty { Text(e.title).font(Look.loud(small ? 12 : 20)).lineLimit(3) }
 				Text(e.glimpse).font(.system(size: small ? 7 : 12, design: .monospaced)).lineSpacing(3).foregroundStyle(.secondary).lineLimit(9)
 			}
 			.padding(small ? 9 : 16).padding(.trailing, small ? 0 : 20)
@@ -347,7 +349,8 @@ struct FindPage: View {
 					Button(Words.next, systemImage: "chevron.right") { step(1) }.keyboardShortcut(.rightArrow, modifiers: [.command, .option]).disabled(at.map { $0 == around.count - 1 } ?? true)
 				}
 				Menu("More", systemImage: "ellipsis") {
-					if e.meta.type == "skill" && !e.extra.isEmpty { Button("Copy text", systemImage: "doc.on.doc") { Device.copy(e.extra) } }
+					if e.isWords { Button("Copy text", systemImage: "doc.on.doc") { Device.copy(e.extra) } }
+					if e.meta.type == "skill", let command = e.meta.url.flatMap(Paste.install) { Button(Words.copyInstall, systemImage: "terminal") { Device.copy(command) } }
 					Button(Words.linkSomething, systemImage: "link") { linking = true }.disabled(e.pending)
 					Button("Open on the website", systemImage: "safari") { Device.open(store.webURL(id)) }
 					Divider()
@@ -493,7 +496,8 @@ struct SaveFind<Sources: View>: View {
 				if text.isEmpty { sources { new in draft.thing = new } }
 			}
 			if thing != nil {
-				FindTypes(type: Binding(get: { picked ?? FindDraft.type(thing) }, set: { picked = $0 }))
+				FindTypes(type: Binding(get: { picked ?? FindDraft.type(thing) ?? "" }, set: { picked = $0 }))
+				if picked == nil && FindDraft.type(thing) == nil { Text(Words.sorts).font(.footnote).foregroundStyle(.secondary) }
 				TextField(Words.whyLike, text: $why).font(.title3).focused($typing).onSubmit(save)
 					.padding(14).background(Look.well, in: RoundedRectangle(cornerRadius: 12))
 			}
@@ -515,7 +519,7 @@ struct SaveFind<Sources: View>: View {
 			do {
 				try await FindDraft.save(thing, type: picked ?? FindDraft.type(thing), why: why, source: draft.source, to: Store.shared.outbox)
 				close()
-				Toast.show("Saved to \(Kind.find.many)", why.isEmpty ? FindType.of(picked ?? FindDraft.type(thing)).one : why)
+				Toast.show("Saved to \(Kind.find.many)", why.isEmpty ? (picked ?? FindDraft.type(thing)).map { FindType.of($0).many } ?? Words.sorts : why)
 				await Store.shared.refresh()
 				// Margin is fetching the link's name and picture. Look again once it has had time to.
 				if case .link = thing {

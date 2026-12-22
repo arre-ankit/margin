@@ -282,13 +282,35 @@ public enum Paste {
 	public static func leetcode(_ text: String) -> String? {
 		match(text, #"(?i)leetcode\.com/(?:contest/[\w-]+/)?problems/([\w-]+)"#)?.lowercased()
 	}
-	/// What a link leads to, as far as its address says: one of the finds in words.json. The website has the same rule in finds.ts.
-	public static func find(_ link: String) -> String {
+	/// Where a link belongs, if its address already says so: one of the finds in words.json. The website has the same rule in finds.ts.
+	/// Otherwise the page has to be read first, which Margin's server does.
+	public static func find(_ link: String) -> String? {
 		func has(_ pattern: String) -> Bool { link.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
-		if has(#"^https?://[^/]+/[^?#]*\.(gif|gifv|mp4|m4v|mov|webm)([?#]|$)"#) { return "clip" }
-		if has(#"^https?://[^/]+/[^?#]*\.(png|jpe?g|webp|avif|heic)([?#]|$)"#) { return "picture" }
-		if youtube(link) != nil || has(#"^https?://([^/]*\.)?(vimeo|loom)\.com(/|$)"#) { return "video" }
-		return has(#"^https?://([^/]*\.)?(skills\.sh|skillsmp\.com)(/|$)|/skill\.md([?#]|$)"#) ? "skill" : "link"
+		if has(#"^https?://[^/]+/[^?#]*\.(gif|gifv|mp4|m4v|mov|webm|png|jpe?g|webp|avif|heic)([?#]|$)"#) { return "inspiration" }
+		if has(#"^https?://[^?#]*/skill\.md([?#]|$)"#) || has(#"^https?://(www\.)?github\.com/[^/?#]+/([\w.]+-)*skills?([-/?#]|$)"#) { return "skill" }
+		guard let host = URL(string: link)?.host()?.lowercased() else { return nil }
+		return Sites.all.first { $0.hosts.contains { ".\(host)".hasSuffix(".\($0)") } }?.find
+	}
+	/// Whether opening it means watching it.
+	public static func plays(_ link: String) -> Bool {
+		youtube(link) != nil || link.range(of: #"^https?://([^/]*\.)?(vimeo|loom)\.com/"#, options: [.regularExpression, .caseInsensitive]) != nil
+	}
+	/// The command that installs a skill, worked out from where it lives.
+	public static func install(_ link: String) -> String? {
+		guard let at = parts(link, #"(?i)^https?://(?:www\.)?(skills\.sh|github\.com)/([\w.-]+)/([\w.-]+)(?:/([^?#]*))?"#) else { return nil }
+		let skill = at[0]?.lowercased() == "skills.sh" ? match(at[3] ?? "", #"^([\w.-]+)/?$"#) : match(at[3] ?? "", #"(?i)/([\w.-]+)/skill\.md$"#)
+		return "npx skills add https://github.com/\(at[1]!)/\(at[2]!)" + (skill.map { " --skill \($0)" } ?? "")
+	}
+	/// Skills are often passed around as the command that installs them. This is the page it stands for.
+	public static func page(ofCommand text: String) -> URL? {
+		let command = #"(?i)^\s*(?:\$\s*)?(?:npx|bunx|pnpm dlx|yarn dlx)\s+(?:-y\s+)?skills(?:@\S+)?\s+add\s+(?:https://github\.com/)?([\w.-]+)/([\w.-]+?)(?:\.git)?(?:@([\w.-]+))?(?:\s+(.*))?\s*$"#
+		guard let at = parts(text, command) else { return nil }
+		let skill = at[2] ?? at[3].flatMap { match($0, #"(?:^|\s)(?:--skill|-s)[\s=]+([\w.-]+)"#) }
+		return URL(string: skill.map { "https://skills.sh/\(at[0]!)/\(at[1]!)/\($0)" } ?? "https://github.com/\(at[0]!)/\(at[1]!)")
+	}
+	/// A skill file starts with settings, or at least a heading.
+	public static func isSkill(_ text: String) -> Bool {
+		text.range(of: #"\A\s*(?:---\n[\s\S]*?\bname:|# )"#, options: .regularExpression) != nil
 	}
 	/// A skill file says its own name near the top. Otherwise its first line does.
 	public static func name(ofSkill text: String) -> String {
@@ -303,8 +325,14 @@ public enum Paste {
 	}
 	public static func link(_ text: String) -> URL? {
 		let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-		guard text.range(of: #"^https?://\S+$"#, options: .regularExpression) != nil else { return nil }
-		return URL(string: text)
+		guard let start = text.range(of: #"^https?://(?=\S+$)"#, options: [.regularExpression, .caseInsensitive]) else { return nil }
+		// A phone's keyboard likes to write "HTTPS".
+		return URL(string: text[start].lowercased() + text[start.upperBound...])
+	}
+	/// Every group in a pattern, or nothing if it doesn't fit.
+	private static func parts(_ text: String, _ pattern: String) -> [String?]? {
+		guard let regex = try? NSRegularExpression(pattern: pattern), let hit = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+		return (1..<hit.numberOfRanges).map { Range(hit.range(at: $0), in: text).map { String(text[$0]) } }
 	}
 	private static func match(_ text: String, _ pattern: String) -> String? {
 		guard let regex = try? NSRegularExpression(pattern: pattern),

@@ -65,7 +65,7 @@ struct ShareView: View {
 	@State private var topic = ""
 	/// Remembers the side you shared to last.
 	@State private var toFinds = Profile.defaults.bool(forKey: "shareToFinds")
-	@State private var ribbon = "link"
+	@State private var ribbon = ""
 	private var drafts: [FindDraft] { Incoming.finds(items ?? []) }
 	/// A recording has no place in notes.
 	private var onlyFinds: Bool { items?.contains { if case .clip(let file) = $0 { !Clip.isGIF(file) } else { false } } == true }
@@ -86,7 +86,7 @@ struct ShareView: View {
 				Section { if !toFinds, let shared { card(shared) } else { preview } }
 				if toFinds {
 					Section { TextField(Words.whyLike, text: $own, axis: .vertical).lineLimit(2...6) }
-					Section { FindTypes(type: $ribbon) }.listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
+					Section { FindTypes(type: $ribbon) } footer: { if ribbon.isEmpty { Text(Words.sorts) } }.listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6))
 				} else { Section { TextField(shared != nil && known == nil ? Words.whySave : Words.ownWords, text: $own, axis: .vertical).lineLimit(2...6) } }
 				if toFinds {} else if shared != nil {
 					if known == nil {
@@ -128,7 +128,7 @@ struct ShareView: View {
 			pages = (first + all).filter { seen.insert($0.id).inserted }
 			if let page { self.page = pages.first { $0.id == page.id } }
 			let read = await Incoming.read(providers, title: title, words: words, clips: true)
-			ribbon = FindDraft.type(Incoming.finds(read).first?.thing)
+			ribbon = FindDraft.type(Incoming.finds(read).first?.thing) ?? ""
 			let link = read.lazy.compactMap { item -> String? in
 				switch item {
 				case .link(let url, _): url.absoluteString
@@ -215,7 +215,7 @@ struct ShareView: View {
 				if !onlyFinds { Profile.defaults.set(toFinds, forKey: "shareToFinds") }
 				if toFinds {
 					let all = drafts
-					for draft in all { if let thing = draft.thing { try await FindDraft.save(thing, type: all.count == 1 ? ribbon : FindDraft.type(thing), why: mine, source: draft.source, to: outbox) } }
+					for draft in all { if let thing = draft.thing { try await FindDraft.save(thing, type: all.count == 1 ? (ribbon.isEmpty ? nil : ribbon) : FindDraft.type(thing), why: mine, source: draft.source, to: outbox) } }
 				} else if let shared {
 					// Saved right away: give the lookup a moment, so this can't become a second page.
 					for _ in 0..<40 where looking { try? await Task.sleep(for: .milliseconds(100)) }
@@ -259,7 +259,7 @@ private struct Still: View {
 	@State private var image: CGImage?
 	var body: some View {
 		Group {
-			if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() } else { Label(FindType.of("clip").one, systemImage: "film") }
+			if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() } else { Label("Recording", systemImage: "film") }
 		}
 		.frame(maxHeight: 220).task { image = await Clip.still(file) }
 	}

@@ -79,7 +79,7 @@ enum Incoming {
 		}
 	}
 
-	/// What to keep of it as a find. Many words taken from a page are a skill; a few are just the page.
+	/// What to keep of it as a find. Many words taken from a page are kept themselves; a few are just the page.
 	static func finds(_ all: [Incoming]) -> [FindDraft] {
 		var source: Source?
 		for case .link(let url, let title) in all { source = Source(title: title ?? url.host(), url: url.absoluteString) }
