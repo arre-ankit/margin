@@ -1,13 +1,12 @@
-import AppKit
 import LocalAuthentication
 import SwiftUI
 
-/// Keeps the library behind Touch ID. Captures still work while it's locked: they only add things.
+/// Keeps the library behind Touch ID or Face ID. Captures still work while it's locked: they only add things.
 @MainActor
 final class Lock: ObservableObject {
 	static let shared = Lock()
 	/// Long enough to answer a message, short enough for walking away.
-	static let patience: TimeInterval = 15 * 60
+	nonisolated static let patience: TimeInterval = 15 * 60
 
 	@Published private(set) var locked: Bool
 	@Published private(set) var trouble = ""
@@ -19,25 +18,35 @@ final class Lock: ObservableObject {
 
 	private init() {
 		// On for the real Margin. The development copy starts unlocked, so testing isn't a chore.
-		let on = Store.defaults.object(forKey: "lock") as? Bool ?? !Store.isLocal
+		let on = Profile.defaults.object(forKey: "lock") as? Bool ?? !Store.isLocal
 		isOn = on
-		locked = on && Self.available
-		let away = NSWorkspace.shared.notificationCenter
-		for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
-			away.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Lock.shared.lock() } }
-		}
-		DistributedNotificationCenter.default().addObserver(
-			forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
-		) { _ in MainActor.assumeIsolated { Lock.shared.lock() } }
+		// Before you've signed in there's nothing to keep private yet.
+		locked = on && Self.available && (Store.isLocal || Passcode.read() != nil)
+		#if os(macOS)
+			let away = NSWorkspace.shared.notificationCenter
+			for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+				away.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Lock.shared.lock() } }
+			}
+			DistributedNotificationCenter.default().addObserver(
+				forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
+			) { _ in MainActor.assumeIsolated { Lock.shared.lock() } }
+		#endif
 	}
 
 	/// Touch ID, an Apple Watch, or the Mac's password. False only if this Mac has no password at all.
 	static var available: Bool { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }
-	static var hasTouchID: Bool {
+	static var kind: LABiometryType {
 		let context = LAContext()
-		return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) && context.biometryType == .touchID
+		return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) ? context.biometryType : .none
 	}
-	static var method: String { hasTouchID ? "Touch ID" : "your Mac password" }
+	static var method: String {
+		switch kind {
+		case .touchID: "Touch ID"
+		case .faceID: "Face ID"
+		default: Device.name == "Mac" ? "your Mac password" : "your passcode"
+		}
+	}
+	static var symbol: String { kind == .touchID ? "touchid" : kind == .faceID ? "faceid" : "lock" }
 
 	nonisolated static func expired(leftAt: Date?, now: Date) -> Bool {
 		leftAt.map { now.timeIntervalSince($0) >= patience } ?? false
@@ -83,7 +92,7 @@ final class Lock: ObservableObject {
 	func set(_ on: Bool) async {
 		if !on, await !ask("stop locking \(Store.name)") { return objectWillChange.send() }
 		isOn = on
-		Store.defaults.set(on, forKey: "lock")
+		Profile.defaults.set(on, forKey: "lock")
 	}
 }
 
@@ -91,7 +100,7 @@ struct LockView: View {
 	@ObservedObject private var lock = Lock.shared
 	var body: some View {
 		VStack(spacing: 18) {
-			Image(systemName: Lock.hasTouchID ? "touchid" : "lock").font(.system(size: 44)).foregroundStyle(.secondary)
+			Image(systemName: Lock.symbol).font(.system(size: 44)).foregroundStyle(.secondary)
 			Text("\(Store.name) is locked").font(Look.book(26))
 			Button("Open with \(Lock.method)") { Task { await lock.unlock() } }.buttonStyle(MarkerButton())
 				.keyboardShortcut(.defaultAction)
@@ -100,6 +109,6 @@ struct LockView: View {
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
 		.background(Look.ground)
 		.navigationTitle(Store.name)
-		.task { if NSApp.isActive { await lock.greet() } }
+		.task { if Device.isActive { await lock.greet() } }
 	}
 }

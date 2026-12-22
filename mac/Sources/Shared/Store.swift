@@ -1,31 +1,9 @@
-import AppKit
 import MarginCore
-import Security
-import ServiceManagement
 import SwiftUI
 
-enum Passcode {
-	private static var query: [CFString: Any] {
-		[
-			kSecClass: kSecClassGenericPassword, kSecAttrService: "Margin Capture" + (Store.profile ?? ""),
-			kSecAttrAccount: "passcode",
-		]
-	}
-	static func read() -> String? {
-		var out: AnyObject?
-		var ask = query
-		ask[kSecReturnData] = true
-		guard SecItemCopyMatching(ask as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
-		return String(decoding: data, as: UTF8.self)
-	}
-	static func save(_ value: String) {
-		SecItemDelete(query as CFDictionary)
-		guard !value.isEmpty else { return }
-		var add = query
-		add[kSecValueData] = Data(value.utf8)
-		SecItemAdd(add as CFDictionary, nil)
-	}
-}
+#if os(macOS)
+	import ServiceManagement
+#endif
 
 enum Route: Hashable {
 	case everything, kind(String), topic(String), trash, settings
@@ -33,13 +11,8 @@ enum Route: Hashable {
 
 @MainActor
 final class Store: ObservableObject {
-	/// "Margin", or "Margin Local" for the development copy.
-	nonisolated static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Margin"
-	nonisolated static let isLocal = Bundle.main.bundleIdentifier?.hasSuffix(".local") == true
-	/// A separate, empty library for trying things out: MARGIN_PROFILE=test
-	private nonisolated static let trial = ProcessInfo.processInfo.environment["MARGIN_PROFILE"]
-	/// Keeps this copy's offline library, pictures and passcode apart from the other's.
-	nonisolated static let profile = trial ?? (isLocal ? "local" : nil)
+	nonisolated static let name = Profile.name
+	nonisolated static let isLocal = Profile.isLocal
 	static let shared = Store()
 
 	enum Connection: Equatable { case unknown, online, trouble(String) }
@@ -53,10 +26,17 @@ final class Store: ObservableObject {
 	@Published private(set) var syncing = false
 	@Published private(set) var synced: Date?
 	@Published private(set) var connection = Connection.unknown
-	@Published private(set) var shortcuts: [Action: Shortcut] = [:]
-	@Published private(set) var taken: Set<Action> = []
-	/// Save whatever is copied, in any app, while a page is capturing.
-	@Published var copies: Bool { didSet { defaults.set(copies, forKey: "copies"); Clipboard.shared.reset() } }
+	#if os(macOS)
+		@Published private(set) var shortcuts: [Action: Shortcut] = [:]
+		@Published private(set) var taken: Set<Action> = []
+		/// Save whatever is copied, in any app, while a page is capturing.
+		@Published var copies = Profile.defaults.bool(forKey: "copies") {
+			didSet {
+				defaults.set(copies, forKey: "copies")
+				Clipboard.shared.reset()
+			}
+		}
+	#endif
 
 	@Published private(set) var route: Route = .everything
 	@Published var path: [String] = []
@@ -67,8 +47,7 @@ final class Store: ObservableObject {
 
 	private(set) var api: API
 	let outbox: Outbox
-	nonisolated static let defaults = trial.flatMap { UserDefaults(suiteName: "app.margin.capture.\($0)") } ?? .standard
-	private var defaults: UserDefaults { Self.defaults }
+	private var defaults: UserDefaults { Profile.defaults }
 	/// Unsaved typing, kept while Margin is locked.
 	var drafts: [String: String] = [:]
 	private let cache: URL
@@ -79,37 +58,26 @@ final class Store: ObservableObject {
 	private var timer: Timer?
 
 	private init() {
-		let store = Self.defaults
-		func load<T: Decodable>(_ key: String, _ type: T.Type) -> T? {
-			store.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) }
-		}
 		// The same library, at the address it moved to.
 		let old = "https://interview-prep.ankit992827.workers.dev"
-		let moved = store.string(forKey: "server") == old
-		if moved { store.set("https://notes.ankitkr.com", forKey: "server") }
-		let address = store.string(forKey: "server").flatMap(Clean.server) 
-			?? (Bundle.main.object(forInfoDictionaryKey: "MarginServer") as? String).flatMap(Clean.server)
-			?? URL(string: "http://localhost:5173")!
+		let moved = Profile.defaults.string(forKey: "server") == old
+		if moved { Profile.defaults.set("https://notes.ankitkr.com", forKey: "server") }
+		let address = Profile.server
 		server = address
 		api = API(base: address, passcode: { Passcode.read() })
-		let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-			.appendingPathComponent("Margin Capture" + (Self.profile.map { " (\($0))" } ?? ""))
-		do {
-			outbox = try Outbox(folder: home.appendingPathComponent("Outbox"))
-		} catch {
-			fatalError("Can't create the outbox folder: \(error)")
-		}
-		cache = home.appendingPathComponent("library.json")
+		do { outbox = try Outbox(folder: Profile.outbox) } catch { fatalError("Can't create the outbox folder: \(error)") }
+		cache = Profile.library
 		known = Snapshot.load(cache, server: moved ? old : address.absoluteString)
 		if moved {
 			known.server = address.absoluteString
 			known.save(cache)
 		}
-		copies = store.bool(forKey: "copies")
-		page = load("page", Page.self)
-		recent = load("recent", [Page].self) ?? []
-		let saved = load("shortcuts", [String: Shortcut].self) ?? [:]
-		for action in Action.allCases { shortcuts[action] = saved[action.rawValue] ?? action.standard }
+		page = Profile.load("page", Page.self)
+		recent = Profile.load("recent", [Page].self) ?? []
+		#if os(macOS)
+			let saved = Profile.load("shortcuts", [String: Shortcut].self) ?? [:]
+			for action in Action.allCases { shortcuts[action] = saved[action.rawValue] ?? action.standard }
+		#endif
 		topics = known.topics
 		arrange(known.entries)
 	}
@@ -119,10 +87,12 @@ final class Store: ObservableObject {
 	}
 
 	func start() {
-		registerShortcuts()
+		#if os(macOS)
+			registerShortcuts()
+		#endif
 		timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
 			Task { @MainActor in
-				if Store.shared.waiting > 0 || NSApp.isActive { await Store.shared.sync() }
+				if Store.shared.waiting > 0 || Device.isActive { await Store.shared.sync() }
 			}
 		}
 		Task {
@@ -193,15 +163,22 @@ final class Store: ObservableObject {
 		recent = Array(([new] + recent.filter { $0.id != new.id }).prefix(5))
 		keep(new, "page")
 		keep(recent, "recent")
-		Clipboard.shared.reset()
+		#if os(macOS)
+			Clipboard.shared.reset()
+		#endif
 	}
 	func capture(to e: Entry) { capture(to: Page(id: e.id, title: e.name, book: entry(e.parent_id)?.name)) }
+	/// The iPhone's share sheet can change the page while the app is closed.
+	func reloadPage() {
+		page = Profile.load("page", Page.self)
+		recent = Profile.load("recent", [Page].self) ?? []
+	}
 	func stopCapturing() {
 		page = nil
 		defaults.removeObject(forKey: "page")
 	}
 
-	// MARK: Making things. All of it is written to this Mac first, then sent.
+	// MARK: Making things. All of it is written to this device first, then sent.
 
 	func save(_ capture: Capture, image: Data? = nil) async {
 		do { try await outbox.add(capture, image: image) } catch {
@@ -209,7 +186,7 @@ final class Store: ObservableObject {
 			return
 		}
 		await show()
-		await sync(announce: !NSApp.isActive)
+		await sync(announce: !Device.isActive)
 	}
 
 	@discardableResult
@@ -330,7 +307,7 @@ final class Store: ObservableObject {
 		} else if !report.missing.isEmpty {
 			Toast.show("That page was deleted", "Your note is under \(Words.everything). Pick a new page.", bad: true)
 		} else if announce, report.error != nil {
-			Toast.show("Saved on this Mac", "It'll sync when Margin is reachable.")
+			Toast.show("Saved on this \(Device.name)", "It'll sync when Margin is reachable.")
 		} else if announce, let last = report.sent.last(where: { $0.kind != .page }) {
 			Toast.show("Saved to \(last.page?.title ?? Words.everything)", last.kind == .image ? Words.picture : last.text)
 		}
@@ -356,6 +333,7 @@ final class Store: ObservableObject {
 		}
 	}
 
+	#if os(macOS)
 	func registerShortcuts() { taken = HotKeys.shared.register(shortcuts) }
 	func set(_ action: Action, _ shortcut: Shortcut) {
 		shortcuts[action] = shortcut
@@ -372,20 +350,21 @@ final class Store: ObservableObject {
 			} catch { problem = error.localizedDescription }
 		}
 	}
+	#endif
 }
 
 /// Pictures, kept on disk by file id. A file's contents never change, so they never go stale.
 @MainActor
 enum Pictures {
-	private static let memory = NSCache<NSString, NSImage>()
+	private static let memory = NSCache<NSString, PlatformImage>()
 	private static let folder: URL = {
 		let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-			.appendingPathComponent("app.margin.capture\(Store.profile.map { ".\($0)" } ?? "")/pictures")
+			.appendingPathComponent("app.margin.capture\(Profile.id.map { ".\($0)" } ?? "")/pictures")
 		try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
 		return url
 	}()
-	static func load(_ e: Entry) async -> NSImage? {
-		guard let id = e.file("media") else { return NSImage(contentsOf: Store.shared.outbox.picture(e.id)) }
+	static func load(_ e: Entry) async -> PlatformImage? {
+		guard let id = e.file("media") else { return PlatformImage(contentsOfFile: Store.shared.outbox.picture(e.id).path) }
 		if let hit = memory.object(forKey: id as NSString) { return hit }
 		let file = folder.appendingPathComponent(id)
 		var data = try? Data(contentsOf: file)
@@ -393,7 +372,7 @@ enum Pictures {
 			data = try? await Store.shared.api.send("/files/\(id)")
 			try? data?.write(to: file, options: .atomic)
 		}
-		guard let image = data.flatMap(NSImage.init(data:)) else { return nil }
+		guard let image = data.flatMap({ PlatformImage(data: $0) }) else { return nil }
 		memory.setObject(image, forKey: id as NSString)
 		return image
 	}

@@ -138,6 +138,29 @@ final class OutboxTests: XCTestCase {
 		XCTAssertEqual(library.topics, ["DSA"])
 	}
 
+	func testWhatYouAddWhileSharingIsSentAsYourOwnWords() async throws {
+		let outbox = try Outbox(folder: folder)
+		var capture = Capture.words("Faults are not failures", page: page)
+		capture.own = "say this first"
+		try await outbox.add(capture)
+		_ = await outbox.flush(api)
+		XCTAssertTrue(FakeMargin.bodies[0].contains(#""body":"say this first""#))
+		XCTAssertTrue(FakeMargin.bodies[0].contains(#""extra":"Faults are not failures""#))
+	}
+
+	func testPhotosAreSentAsPhotos() async throws {
+		var types: [String] = []
+		FakeMargin.answer = { r in
+			if r.httpMethod == "PUT" { types.append(r.value(forHTTPHeaderField: "content-type") ?? "") }
+			return (200, "{}")
+		}
+		let outbox = try Outbox(folder: folder)
+		try await outbox.add(Capture(kind: .image, text: "", page: page), image: Data([0xFF, 0xD8, 0xFF]))
+		try await outbox.add(Capture(kind: .image, text: "", page: page), image: Data([0x89, 0x50]))
+		_ = await outbox.flush(api)
+		XCTAssertEqual(types, ["image/jpeg", "image/png"])
+	}
+
 	func testPastedContentsPage() {
 		XCTAssertEqual(
 			Paste.chapters("1. Scale From Zero ..... 5\nChapter 2: Estimation\t33\n\n• 3D rendering\n2001: a retrospective"),

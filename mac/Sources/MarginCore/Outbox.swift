@@ -15,6 +15,8 @@ public struct Capture: Codable, Equatable, Sendable {
 	public var url: String?
 	public var language: String?
 	public var rich: Bool?
+	/// What you added about it while saving.
+	public var own: String?
 
 	public init(
 		kind: Kind, text: String, page: Page?, source: Source? = nil, stage: String? = nil, url: String? = nil,
@@ -40,6 +42,28 @@ public struct Capture: Codable, Equatable, Sendable {
 		date = entry.date
 	}
 
+	/// Words from another app. Keeps tables and lists, and makes a code note out of a lone block of code.
+	public static func words(
+		_ raw: String, html: String? = nil, isCode: Bool = false, isPDF: Bool = false, page: Page?, source: Source? = nil
+	) -> Capture {
+		if isCode { return Capture(kind: .code, text: short(raw), page: page, source: source) }
+		// Pages in a PDF are only made to look like tables and headings, so their formatting misleads.
+		guard !isPDF, let shaped = html.flatMap(Rich.markdown) ?? Rich.table(tabs: raw) else {
+			return Capture(kind: .quote, text: short(Clean.quote(raw, fromPDF: isPDF)), page: page, source: source)
+		}
+		let blocks = Rich.read(shaped)
+		if blocks.count == 1, case .code(let language, let code) = blocks[0] {
+			return Capture(kind: .code, text: short(code), page: page, source: source, language: language.isEmpty ? nil : language)
+		}
+		return Capture(kind: .quote, text: short(shaped), page: page, source: source, rich: true)
+	}
+	/// Margin keeps up to 20,000 characters of a highlight. Cut between lines, so a table never ends mid-row.
+	private static func short(_ text: String) -> String {
+		guard text.count > 20_000 else { return text }
+		let cut = text.prefix(20_000)
+		return String(cut.lastIndex(of: "\n").map { cut[..<$0] } ?? cut)
+	}
+
 	/// What this will look like once it's in Margin.
 	public var entry: Entry {
 		if var made {
@@ -56,7 +80,7 @@ public struct Capture: Codable, Equatable, Sendable {
 		// A highlight is someone else's words, so it goes in `extra`; `body` is for your own.
 		return Entry(
 			id: id, kind: "snippet", parent: page?.id, title: kind == .link ? text : "",
-			body: kind == .quote || kind == .link ? "" : text, extra: kind == .quote ? text : "", meta: meta, date: date,
+			body: kind == .quote || kind == .link ? own ?? "" : text, extra: kind == .quote ? text : "", meta: meta, date: date,
 			pending: true)
 	}
 
@@ -163,9 +187,12 @@ public actor Outbox {
 			guard let image = try? Data(contentsOf: picture(capture.id)) else {
 				throw APIError.refused("The screenshot file is missing.")
 			}
+			// Photos are JPEG, which starts with these two bytes.
+			let isPhoto = image.starts(with: [0xFF, 0xD8])
 			do {
 				_ = try await api.send(
-					"/entries/\(capture.id)/files/media?name=screenshot.png", "PUT", body: image, type: "image/png")
+					"/entries/\(capture.id)/files/media?name=\(isPhoto ? "photo.jpg" : "screenshot.png")", "PUT", body: image,
+					type: isPhoto ? "image/jpeg" : "image/png")
 			} catch APIError.gone {
 				// Its entry was deleted before the picture got there. Keep the picture instead of retrying forever.
 				throw APIError.refused("A screenshot's note was deleted before the picture arrived.")

@@ -1,10 +1,10 @@
-// The website reads shared/words.json directly. This writes the same words as Swift for the Mac app.
+// The website reads shared/words.json directly. This writes the same words as Swift for the Mac and iPhone apps.
 // npm run words
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain, ROOT } from "./margin.mjs";
 
-export const SWIFT = join(ROOT, "mac/Sources/MarginCapture/Words.swift");
+export const SWIFT = join(ROOT, "mac/Sources/Shared/Words.swift");
 const text = (s) => JSON.stringify(s);
 
 export function swift() {

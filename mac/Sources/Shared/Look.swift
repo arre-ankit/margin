@@ -1,17 +1,23 @@
-import AppKit
 import MarginCore
 import SwiftUI
 
 /// The same colors as the website, so the two read as one thing.
 enum Look {
 	static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
-		Color(
-			nsColor: NSColor(name: nil) { appearance in
-				let hex = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-				return NSColor(
-					srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255,
-					blue: CGFloat(hex & 255) / 255, alpha: 1)
-			})
+		func part(_ hex: UInt32, _ shift: UInt32) -> CGFloat { CGFloat(hex >> shift & 255) / 255 }
+		#if os(macOS)
+			return Color(
+				nsColor: NSColor(name: nil) { appearance in
+					let hex = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+					return NSColor(srgbRed: part(hex, 16), green: part(hex, 8), blue: part(hex, 0), alpha: 1)
+				})
+		#else
+			return Color(
+				uiColor: UIColor { traits in
+					let hex = traits.userInterfaceStyle == .dark ? dark : light
+					return UIColor(red: part(hex, 16), green: part(hex, 8), blue: part(hex, 0), alpha: 1)
+				})
+		#endif
 	}
 	static let ground = adaptive(0xE9EDEB, 0x161B1A)
 	static let card = adaptive(0xFFFFFF, 0x212827)

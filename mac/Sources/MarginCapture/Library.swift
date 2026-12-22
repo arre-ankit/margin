@@ -105,28 +105,6 @@ struct ShelfView: View {
 	}
 }
 
-struct Picture: View {
-	let e: Entry
-	var fill = false
-	@State private var image: NSImage?
-	@State private var failed = false
-	var body: some View {
-		Group {
-			if let image {
-				Image(nsImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
-			} else {
-				Rectangle().fill(Look.sunk).frame(height: 120)
-					.overlay { if failed { Text("\(Words.picture) not downloaded yet").font(.caption).foregroundStyle(.secondary) } }
-			}
-		}
-		.accessibilityLabel(e.body.isEmpty ? (e.extra.isEmpty ? Words.picture : e.extra) : e.body)
-		.task(id: e.files) {
-			image = await Pictures.load(e)
-			failed = image == nil
-		}
-	}
-}
-
 struct EntryTile: View {
 	let e: Entry
 	@ObservedObject private var store = Store.shared
@@ -184,12 +162,6 @@ struct EntryTile: View {
 		let n = store.noteCount(e.id)
 		return [e.meta.author ?? Kind.of(e.kind).one, e.topic, n > 0 ? (n == 1 ? "1 note" : "\(n) notes") : nil]
 			.compactMap { $0 }.joined(separator: " · ")
-	}
-}
-
-struct PendingMark: View {
-	var body: some View {
-		Image(systemName: "arrow.triangle.2.circlepath").help("Waiting to sync").accessibilityLabel("Waiting to sync")
 	}
 }
 
