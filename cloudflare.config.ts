@@ -14,7 +14,9 @@ export default defineConfig(({ mode }) => {
 			name: "interview-prep",
 			compatibilityDate: "2026-12-16",
 			entrypoint,
-			// One address only. Face ID is tied to it, so extra preview addresses stay off.
+			// Face ID is tied to the address, so extra preview addresses stay off.
+			domains: ["notes.ankitkr.com"],
+			// The first address. Turn it off once every device uses the new one.
 			workersDev: true,
 			previewUrls: false,
 			assets: { notFoundHandling: "single-page-application", runWorkerFirst: ["/api/*"] },

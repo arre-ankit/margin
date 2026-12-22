@@ -6,7 +6,7 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
 	plugins: [react(), cloudflare()],
 	// ddia/ holds your own study material, so the formatter leaves it alone.
-	fmt: { useTabs: true, ignorePatterns: ["ddia/**", "mac/**", "public/pdfjs/**"] },
+	fmt: { useTabs: true, ignorePatterns: ["ddia/**", "skills/**", "mac/**", "public/pdfjs/**"] },
 	lint: {
 		extends: [workersLint],
 		env: workersLint.env,
@@ -14,6 +14,7 @@ export default defineConfig({
 			...(workersLint.ignorePatterns ?? []),
 			"public/**",
 			"ddia/**",
+			"skills/**",
 			"mac/**",
 			"scripts/**",
 		],

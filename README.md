@@ -11,7 +11,7 @@ npm run dev
 
 Open http://localhost:5173. Local data lives in `.cloudflare/state`; deleting that folder deletes it. Search uses keywords locally. Search by meaning, handwriting reading and "Ask my notes" need Workers AI, so they turn on once deployed.
 
-It is live at https://interview-prep.ankit992827.workers.dev. To publish changes, see below.
+It is live at https://notes.ankitkr.com. To publish changes, see below.
 
 ## Put it on Cloudflare (once)
 
@@ -28,7 +28,7 @@ The deployed app refuses every request until `APP_PASSCODE` is set.
 
 After signing in with the passcode, open Security and choose "Set up Face ID". The passcode stays as a backup.
 
-A passkey only works on the web address where it was made, so settle on the address (a `workers.dev` one or your own domain) before setting it up.
+A passkey only works on the web address where it was made, so passkeys made at the old `workers.dev` address don't work at `notes.ankitkr.com`.
 
 To try the lock screen locally, put `APP_PASSCODE=anything` in `.env.locked` and run `npx cf dev --mode locked`.
 

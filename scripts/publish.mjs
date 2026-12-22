@@ -9,9 +9,11 @@ import { cf, fail, isMain, ONLINE, plural, ROOT, sql } from "./margin.mjs";
 
 const run = promisify(execFile);
 const SECRETS = ".env.production.local";
-const ADDRESS = /https:\/\/[\w.-]+\.workers\.dev/.exec(
+const ADDRESS = /app\.margin\.capture (https:\/\/[\w.-]+)/.exec(
 	readFileSync(join(ROOT, "mac/build.sh"), "utf8"),
-)[0];
+)[1];
+// Study material kept in this folder. It isn't part of the app, so it never holds up or joins a publish.
+const APP = ["--", ".", ":!ddia", ":!skills"];
 
 async function sh(command, args, cwd = ROOT) {
 	try {
@@ -60,7 +62,7 @@ async function publish({ message, checkOnly }) {
 	if (!/"authenticated":\s*true/.test(signedIn)) {
 		throw new Error("Not signed in to Cloudflare. Run: npx cf auth login");
 	}
-	const dirty = await sh("git", ["status", "--porcelain"]);
+	const dirty = await sh("git", ["status", "--porcelain", ...APP]);
 	if (dirty && !message && !checkOnly) {
 		throw new Error(
 			'There are unsaved code changes. Say what changed: npm run publish -- "what changed"',
@@ -102,7 +104,7 @@ async function publish({ message, checkOnly }) {
 
 	const before = await savedIds();
 	if (dirty) {
-		await sh("git", ["add", "-A"]);
+		await sh("git", ["add", "-A", ...APP]);
 		await sh("git", ["commit", "-m", message]);
 	}
 	step("4. Publish");
@@ -124,11 +126,29 @@ async function publish({ message, checkOnly }) {
 			);
 		}
 		done(`All ${before.size} items`);
-		const [page, api] = await Promise.all([fetch(ADDRESS), fetch(`${ADDRESS}/api/session`)]);
-		if (!page.ok || api.status !== 401) {
-			throw new Error(`The website isn't answering as it should (${page.status}, ${api.status}).`);
+		// A new address can take a few minutes to spread, which isn't a problem with what was published.
+		let answers = null;
+		for (let wait = 0; !answers && wait < 12; wait++) {
+			answers = await Promise.all([fetch(ADDRESS), fetch(`${ADDRESS}/api/session`)]).catch(
+				() => null,
+			);
+			if (!answers) {
+				await new Promise((next) => setTimeout(next, 5000));
+			}
 		}
-		done("The website opens, and is still locked");
+		if (answers) {
+			const [page, api] = answers;
+			if (!page.ok || api.status !== 401) {
+				throw new Error(
+					`The website isn't answering as it should (${page.status}, ${api.status}).`,
+				);
+			}
+			done("The website opens, and is still locked");
+		} else {
+			console.log(
+				`  ! ${ADDRESS} can't be reached from this Mac yet. Check it again in a few minutes.`,
+			);
+		}
 	} catch (error) {
 		throw new Error(
 			`${error.message}\n\nYour notes are safe in this backup:\n  ${saved.folder}\nTo see what it would put back:\n  npm run restore -- "${saved.folder}"`,

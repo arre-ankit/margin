@@ -83,6 +83,10 @@ final class Store: ObservableObject {
 		func load<T: Decodable>(_ key: String, _ type: T.Type) -> T? {
 			store.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) }
 		}
+		// The same library, at the address it moved to.
+		let old = "https://interview-prep.ankit992827.workers.dev"
+		let moved = store.string(forKey: "server") == old
+		if moved { store.set("https://notes.ankitkr.com", forKey: "server") }
 		let address = store.string(forKey: "server").flatMap(Clean.server) 
 			?? (Bundle.main.object(forInfoDictionaryKey: "MarginServer") as? String).flatMap(Clean.server)
 			?? URL(string: "http://localhost:5173")!
@@ -96,7 +100,11 @@ final class Store: ObservableObject {
 			fatalError("Can't create the outbox folder: \(error)")
 		}
 		cache = home.appendingPathComponent("library.json")
-		known = Snapshot.load(cache, server: address.absoluteString)
+		known = Snapshot.load(cache, server: moved ? old : address.absoluteString)
+		if moved {
+			known.server = address.absoluteString
+			known.save(cache)
+		}
 		copies = store.bool(forKey: "copies")
 		page = load("page", Page.self)
 		recent = load("recent", [Page].self) ?? []

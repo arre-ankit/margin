@@ -45,5 +45,5 @@ P
 }
 
 which="${1:-both}"
-[ "$which" = local ] || bundle "Margin" app.margin.capture https://interview-prep.ankit992827.workers.dev Icon.icns
+[ "$which" = local ] || bundle "Margin" app.margin.capture https://notes.ankitkr.com Icon.icns
 [ "$which" = prod ] || bundle "Margin Local" app.margin.capture.local http://localhost:5173 IconLocal.icns
