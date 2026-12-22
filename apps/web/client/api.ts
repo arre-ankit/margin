@@ -24,6 +24,8 @@ export type Meta = {
 	/** The width and height of a find's picture, so the wall can leave room before it loads. */
 	size?: [number, number];
 	type?: SnippetType;
+	/** The topics after the first, which is the entry's own. */
+	topics?: Array<string>;
 	anchor?: Anchor;
 	strokes?: Array<Stroke>;
 	height?: number;
@@ -84,6 +86,8 @@ export type Entry = {
 	grand_title: string | null;
 	links: number;
 	snippets: number;
+	/** What is on a page, in order: the kind of each note and how long it is. */
+	lines?: Array<[type: SnippetType | null, size: number]>;
 	/** Every try at a problem. */
 	tries?: Array<Try>;
 	via?: string;

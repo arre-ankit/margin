@@ -40,11 +40,21 @@ const SELECT = `SELECT e.*, p.title AS parent_title, p.kind AS parent_kind, g.ti
 	(SELECT json_group_array(json_object('id', f.id, 'role', f.role, 'name', f.name, 'mime', f.mime, 'size', f.size))
 		FROM files f WHERE f.entry_id = e.id) AS files,
 	CASE WHEN e.kind = 'problem' THEN (SELECT json_group_array(json_array(s.created_at, json_extract(s.meta, '$.result')))
-		FROM live s WHERE s.parent_id = e.id AND json_extract(s.meta, '$.result') IS NOT NULL) END AS tries
+		FROM live s WHERE s.parent_id = e.id AND json_extract(s.meta, '$.result') IS NOT NULL) END AS tries,
+	CASE WHEN e.kind = 'note' THEN (SELECT json_group_array(json_array(type, size)) FROM (
+		SELECT json_extract(s.meta, '$.type') AS type, min(length(s.body) + length(s.extra), 400) AS size
+		FROM live s WHERE s.parent_id = e.id AND s.kind = 'snippet' ORDER BY s.created_at LIMIT 8)) END AS lines
 	FROM live e LEFT JOIN live p ON p.id = e.parent_id LEFT JOIN live g ON g.id = p.parent_id`;
 
-const shape = ({ tries, ...row }: EntryRow) => ({
+/** What you save. Notes and chapters sit inside these. */
+const THING = "e.kind IN ('note', 'book', 'video', 'problem')";
+/** A thing's first topic is its own column. Any others are in its meta. */
+const ABOUT = `(e.topic = ? OR EXISTS (SELECT 1 FROM json_each(e.meta, '$.topics') WHERE value = ?))`;
+
+const shape = ({ tries, lines, ...row }: EntryRow) => ({
 	...row,
+	// What is on a page, in order: the kind of each note and how long it is. Enough to draw a tiny copy of it.
+	...(lines && { lines: JSON.parse(lines) as Array<[type: string | null, size: number]> }),
 	// When a problem was tried and how it went, so any list can say if it's time to solve it again.
 	...(tries && { tries: JSON.parse(tries) as Array<[at: number, result: string]> }),
 	meta: JSON.parse(row.meta) as object,
@@ -157,6 +167,14 @@ async function topicSaved(env: Bindings, topic: string | null): Promise<void> {
 const cleanTopic = (value: unknown): string | null =>
 	typeof value === "string" && value.trim() ? value.trim().slice(0, 60) : null;
 
+/** The topics after the first, without repeats. */
+const moreTopics = (value: unknown, first: string | null): Array<string> =>
+	Array.isArray(value)
+		? [...new Set(value.map(cleanTopic).filter((t) => t !== null))]
+				.filter((t) => t !== first)
+				.slice(0, 20)
+		: [];
+
 const app = new Hono<{ Bindings: Bindings }>().basePath("/api");
 
 app.onError((error, c) => {
@@ -189,7 +207,7 @@ app.get("/session", (c) =>
 
 app.get("/topics", async (c) => {
 	const { results } = await c.env.DB.prepare(
-		`SELECT t.name, (SELECT count(*) FROM live e WHERE e.topic = t.name AND (e.kind != 'chapter')) AS count
+		`SELECT t.name, (SELECT count(*) FROM live e WHERE ${ABOUT.replaceAll("?", "t.name")} AND ${THING}) AS count
 			FROM topics t ORDER BY t.position, t.name`,
 	).all();
 	return c.json(results);
@@ -209,7 +227,6 @@ app.get("/entries", async (c) => {
 	const args: Array<string | number> = [];
 	for (const [param, column] of [
 		["kind", "e.kind"],
-		["topic", "e.topic"],
 		["parent", "e.parent_id"],
 	] as const) {
 		const value = c.req.query(param);
@@ -217,6 +234,16 @@ app.get("/entries", async (c) => {
 			where.push(`${column} = ?`);
 			args.push(value);
 		}
+	}
+	const topic = c.req.query("topic");
+	if (topic) {
+		where.push(ABOUT, THING);
+		args.push(topic, topic);
+	}
+	const after = Number(c.req.query("after"));
+	if (after) {
+		where.push("e.created_at >= ?");
+		args.push(after);
 	}
 	const before = Number(c.req.query("before"));
 	if (before) {
@@ -227,14 +254,29 @@ app.get("/entries", async (c) => {
 		// Finds have a side of their own, so they never mix with notes unless asked for.
 		where.push("e.kind != 'find'");
 	}
-	// A shelf shows all of its books, videos, problems or finds. Everything else comes a page at a time.
-	const shelf = ["book", "video", "problem", "find"].includes(c.req.query("kind") ?? "");
+	// A topic or shelf shows all of what it holds. Everything else comes a page at a time.
+	const shelf = topic || ["book", "video", "problem", "find"].includes(c.req.query("kind") ?? "");
 	const { results } = await c.env.DB.prepare(
 		`${SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY e.created_at DESC LIMIT ${shelf ? 2000 : 200}`,
 	)
 		.bind(...args)
 		.all<EntryRow>();
 	return c.json(results.map(shape));
+});
+
+/** When you added each thing and wrote each note, oldest first. */
+app.get("/history", async (c) => {
+	const times = async (which: string) => {
+		const rows = await c.env.DB.prepare(
+			`SELECT created_at AS at FROM live WHERE ${which} ORDER BY created_at`,
+		).all<{ at: number }>();
+		return rows.results.map((r) => r.at);
+	};
+	const [things, notes] = await Promise.all([
+		times("parent_id IS NULL AND kind IN ('book', 'video', 'problem', 'note')"),
+		times("kind = 'snippet'"),
+	]);
+	return c.json({ things, notes });
 });
 
 app.get("/entries/:id", async (c) => {
@@ -304,14 +346,20 @@ app.post("/entries", async (c) => {
 	if (kind === "chapter" && parent?.kind !== "book") {
 		return bad(c, "Chapters belong to a book.");
 	}
-	const given = (input.meta ?? {}) as { url?: unknown };
+	const topic = parent ? parent.topic : cleanTopic(input.topic);
+	const { topics, ...given } = (input.meta ?? {}) as { url?: unknown; topics?: unknown };
+	const more = moreTopics(topics, topic);
+	if (more.length) {
+		Object.assign(given, { topics: more });
+	}
 	const meta = JSON.stringify(kind === "find" ? findMeta(given) : given);
 	const body = typeof input.body === "string" ? input.body : "";
 	if (meta.length + body.length > MAX_META) {
 		return bad(c, "That's too large for one note. Split it, or attach it as a file.", 413);
 	}
-	const topic = parent ? parent.topic : cleanTopic(input.topic);
-	await topicSaved(c.env, topic);
+	for (const t of [topic, ...more]) {
+		await topicSaved(c.env, t);
+	}
 	// The Mac app picks the id itself, so retrying a capture after a dropped connection can't save it twice.
 	const id =
 		typeof input.id === "string" && UUID.test(input.id)
@@ -367,14 +415,21 @@ app.patch("/entries/:id", async (c) => {
 	const input = await c.req.json<EntryInput>();
 	const title = typeof input.title === "string" ? input.title.trim().slice(0, 300) : entry.title;
 	const body = typeof input.body === "string" ? input.body : entry.body;
-	const meta = input.meta
-		? JSON.stringify({
-				...(JSON.parse(entry.meta) as object),
-				...input.meta,
-				// You picked a tab, so Margin no longer has to.
-				...((input.meta as { type?: unknown }).type !== undefined && { auto: undefined }),
-			})
-		: entry.meta;
+	const old = JSON.parse(entry.meta) as { topics?: unknown };
+	const topic = "topic" in input ? cleanTopic(input.topic) : entry.topic;
+	const more = moreTopics((input.meta as typeof old | undefined)?.topics ?? old.topics, topic);
+	const meta =
+		input.meta || "topic" in input
+			? JSON.stringify({
+					...old,
+					...(input.meta as object | undefined),
+					topics: more.length ? more : undefined,
+					// You picked a tab, so Margin no longer has to.
+					...((input.meta as { type?: unknown } | undefined)?.type !== undefined && {
+						auto: undefined,
+					}),
+				})
+			: entry.meta;
 	if (meta.length + body.length > MAX_META) {
 		return bad(c, "That's too large for one note. Split it, or attach it as a file.", 413);
 	}
@@ -383,8 +438,10 @@ app.patch("/entries/:id", async (c) => {
 	)
 		.bind(title, body, meta, Date.now(), id)
 		.run();
+	for (const t of more) {
+		await topicSaved(c.env, t);
+	}
 	if ("topic" in input) {
-		const topic = cleanTopic(input.topic);
 		await topicSaved(c.env, topic);
 		// Chapters and snippets always carry the topic of the thing they sit in.
 		await c.env.DB.prepare(

@@ -2,33 +2,6 @@ import MarginCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Columns that fill from the shortest, like the wall on the website.
-struct Masonry: Layout {
-	var gap: CGFloat = 14
-	var ideal: CGFloat = 280
-	private func place(_ width: CGFloat, _ views: Subviews) -> (frames: [CGRect], height: CGFloat) {
-		let n = max(1, Int((width + gap) / (ideal + gap)))
-		let w = (width - gap * CGFloat(n - 1)) / CGFloat(n)
-		var bottoms = [CGFloat](repeating: 0, count: n)
-		let frames = views.map { view in
-			let height = view.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
-			let c = bottoms.indices.min { bottoms[$0] < bottoms[$1] - 1 }!
-			defer { bottoms[c] += height + gap }
-			return CGRect(x: CGFloat(c) * (w + gap), y: bottoms[c], width: w, height: height)
-		}
-		return (frames, max(0, (bottoms.max() ?? 0) - gap))
-	}
-	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-		let width = proposal.width ?? 900
-		return CGSize(width: width, height: place(width, subviews).height)
-	}
-	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-		for (view, f) in zip(subviews, place(bounds.width, subviews).frames) {
-			view.place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), proposal: ProposedViewSize(f.size))
-		}
-	}
-}
-
 struct HomeView: View {
 	let title: String
 	let topic: String?
@@ -38,11 +11,10 @@ struct HomeView: View {
 	@FocusState private var searching: Bool
 
 	private var items: [Entry] {
-		let here = store.entries.filter { topic == nil || $0.topic == topic }
+		let here = store.entries.filter { $0.isAbout(topic) }
 		return text.isEmpty ? here.filter { $0.kind != "chapter" && !$0.isBareTry } : store.search(text, in: here)
 	}
 	var body: some View {
-		let all = items
 		ScrollView {
 			VStack(alignment: .leading, spacing: 24) {
 				VStack(spacing: 10) {
@@ -51,21 +23,36 @@ struct HomeView: View {
 						.onExitCommand { text = "" }
 					Rectangle().fill(searching ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary)).frame(height: 1)
 				}
-				if topic == nil { AlsoInFinds(text: text) }
-				Masonry {
-					if text.isEmpty { Composer(parent: nil, topic: topic, prompt: Words.writeNote).card() }
-					ForEach(all.prefix(limit)) { e in
-						if e.isSnippet { SnippetCard(e: e, showsOrigin: true) } else { EntryTile(e: e) }
-					}
-				}
-				if all.isEmpty && !text.isEmpty { Text("Nothing matches “\(text)”.").foregroundStyle(.secondary) }
-				if all.count > limit { Button(Words.showMore) { limit += 80 }.frame(maxWidth: .infinity) }
+				if let topic, text.isEmpty { about(topic) } else { wall }
 			}
+			.frame(maxWidth: .infinity, alignment: .leading)
 			.padding(.horizontal, 28).padding(.vertical, 20)
 		}
 		.background(Look.ground)
 		.navigationTitle(title)
 		.onChange(of: store.searching) { searching = true }
+	}
+	@ViewBuilder private func about(_ topic: String) -> some View {
+		let groups = store.about(topic)
+		if groups.isEmpty { Text(Words.nothingAbout).foregroundStyle(.secondary) }
+		ForEach(groups, id: \.kind) { kind, items in
+			VStack(alignment: .leading, spacing: 10) {
+				Text(kind.many).font(.headline)
+				Things(kind: kind, items: items)
+			}
+		}
+	}
+	@ViewBuilder private var wall: some View {
+		let all = items
+		if topic == nil { AlsoInFinds(text: text) }
+		Masonry {
+			if text.isEmpty { Composer(parent: nil, topic: topic, prompt: Words.writeNote).card() }
+			ForEach(all.prefix(limit)) { e in
+				if e.isSnippet { SnippetCard(e: e, showsOrigin: true) } else { EntryTile(e: e) }
+			}
+		}
+		if all.isEmpty && !text.isEmpty { Text("Nothing matches “\(text)”.").foregroundStyle(.secondary) }
+		if all.count > limit { Button(Words.showMore) { limit += 80 }.frame(maxWidth: .infinity) }
 	}
 }
 
@@ -84,9 +71,7 @@ struct ShelfView: View {
 				ForEach(groups.keys.sorted { ($0 == Words.noTopic ? 1 : 0, $0) < ($1 == Words.noTopic ? 1 : 0, $1) }, id: \.self) { topic in
 					VStack(alignment: .leading, spacing: 10) {
 						Text(topic).font(.headline)
-						LazyVGrid(columns: [GridItem(.adaptive(minimum: kind == .book ? 170 : 240), spacing: 14, alignment: .top)], alignment: .leading, spacing: 14) {
-							ForEach(groups[topic] ?? []) { EntryTile(e: $0) }
-						}
+						Things(kind: kind, items: groups[topic] ?? [])
 					}
 				}
 			}
@@ -109,6 +94,27 @@ struct ShelfView: View {
 	}
 }
 
+/// Things of one kind, the way their own screen shows them.
+struct Things: View {
+	let kind: Kind
+	let items: [Entry]
+	private let store = Store.shared
+	var body: some View {
+		if kind == .problem {
+			VStack(spacing: 0) { ForEach(items) { ProblemRow(e: $0, wide: true, open: store.open) } }
+		} else if kind == .video {
+			LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 14, alignment: .top)], alignment: .leading, spacing: 14) {
+				ForEach(items) { EntryTile(e: $0) }
+			}
+		} else {
+			LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 32, alignment: .top)], alignment: .leading, spacing: 32) {
+				ForEach(items) { KeptTile(e: $0, open: store.open) }
+			}
+			.padding(.top, 6)
+		}
+	}
+}
+
 struct EntryTile: View {
 	let e: Entry
 	@ObservedObject private var store = Store.shared
@@ -116,22 +122,7 @@ struct EntryTile: View {
 		Button { store.open(e) } label: {
 			VStack(alignment: .leading, spacing: 0) {
 				if e.kind == "book" {
-					Group {
-						if e.file("media") != nil {
-							Color.clear.overlay(alignment: .top) { Picture(e: e, fill: true) }
-						} else if let cover = e.meta.cover {
-							AsyncImage(url: URL(string: "https://covers.openlibrary.org/b/id/\(cover)-L.jpg")) {
-								$0.resizable().aspectRatio(contentMode: .fill)
-							} placeholder: {
-								Look.sunk
-							}
-						} else {
-							Text(e.title).font(Look.book(21)).foregroundStyle(Color(white: 0.95)).multilineTextAlignment(.leading)
-								.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-								.background(Color(red: 0.173, green: 0.29, blue: 0.267))
-						}
-					}
-					.aspectRatio(3 / 4, contentMode: .fit).clipped()
+					BookCover(e: e)
 				}
 				if e.kind == "video", let id = e.meta.youtube {
 					AsyncImage(url: URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")) {

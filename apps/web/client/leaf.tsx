@@ -131,18 +131,16 @@ export function Leaf({
 			className={`leaf leaf-${type} ${key ? "key" : ""} ${focused ? "arrived" : ""}`}
 		>
 			<div className="where">
-				{anchor &&
-					(onAnchor ? (
-						<button
-							type="button"
-							title={`Open the PDF at page ${anchor.page}`}
-							onClick={() => onAnchor(e)}
-						>
-							p. {anchor.page}
-						</button>
-					) : (
-						<span>p. {anchor.page}</span>
-					))}
+				{/* A page number is only worth showing when it opens the PDF there. */}
+				{anchor && onAnchor && (
+					<button
+						type="button"
+						title={`Open the PDF at page ${anchor.page}`}
+						onClick={() => onAnchor(e)}
+					>
+						p. {anchor.page}
+					</button>
+				)}
 				{t !== undefined && onTime && (
 					<button type="button" title="Play from here" onClick={() => onTime(t)}>
 						{clock(t)}

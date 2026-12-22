@@ -25,7 +25,9 @@ async function call(
 	return response;
 }
 const add = async (entry: object) =>
-	await (await call("/entries", "POST", entry)).json<{ id: string; topic: string }>();
+	await (
+		await call("/entries", "POST", entry)
+	).json<{ id: string; topic: string; created_at: number }>();
 
 it("finds a book's section on the same idea, links it both ways, and forgets it on delete", async () => {
 	const book = await add({ kind: "book", title: "A book", topic: "System design" });
@@ -141,4 +143,82 @@ it("brings back the page when only a note inside it is restored", async () => {
 		(await call("/entries", "POST", { id: sibling.id, kind: "snippet", body: "sibling" })).status,
 	).toBe(201);
 	expect(await status(sibling.id)).toBe(404);
+});
+
+it("shows what you saved about a topic, without the notes inside", async () => {
+	const book = await add({ kind: "book", title: "Heaps", topic: "Tidy" });
+	await add({ kind: "chapter", parent_id: book.id, title: "One" });
+	await add({ kind: "snippet", parent_id: book.id, body: "a note", meta: { type: "text" } });
+	await add({ kind: "snippet", topic: "Tidy", body: "a loose note", meta: { type: "text" } });
+	const problem = await add({ kind: "problem", title: "Two sum", topic: "Tidy" });
+	const saved = await (await call("/entries?topic=Tidy")).json<{ id: string }[]>();
+	expect(saved.map((e) => e.id).sort()).toEqual([book.id, problem.id].sort());
+	const topics = await (await call("/topics")).json<{ name: string; count: number }[]>();
+	expect(topics.find((t) => t.name === "Tidy")?.count).toBe(2);
+});
+
+it("keeps a page under each of its topics", async () => {
+	const page = await add({
+		kind: "note",
+		title: "Sharp tools",
+		topic: "Craft",
+		meta: { topics: ["Craft", "Making", " Making ", 4] },
+	});
+	const about = async (topic: string) =>
+		(await (await call(`/entries?topic=${topic}`)).json<{ id: string }[]>()).map((e) => e.id);
+	const topicsNow = async () => {
+		const e = await (
+			await call(`/entries/${page.id}`)
+		).json<{
+			entry: { topic: string; meta: { topics?: string[] } };
+		}>();
+		return [e.entry.topic, ...(e.entry.meta.topics ?? [])];
+	};
+	expect(await topicsNow()).toEqual(["Craft", "Making"]);
+	expect(await about("Craft")).toContain(page.id);
+	expect(await about("Making")).toContain(page.id);
+	const counts = await (await call("/topics")).json<{ name: string; count: number }[]>();
+	expect(counts.find((t) => t.name === "Making")?.count).toBe(1);
+
+	// Renaming it leaves its topics alone. Moving its first topic never leaves the same one twice.
+	await call(`/entries/${page.id}`, "PATCH", { title: "Sharper tools" });
+	expect(await topicsNow()).toEqual(["Craft", "Making"]);
+	await call(`/entries/${page.id}`, "PATCH", { topic: "Making" });
+	expect(await topicsNow()).toEqual(["Making"]);
+	await call(`/entries/${page.id}`, "PATCH", { topic: null, meta: { topics: [] } });
+	expect(await about("Making")).not.toContain(page.id);
+});
+
+it("puts every note in the history, and finds a day's", async () => {
+	const book = await add({ kind: "book", title: "Edges" });
+	const chapter = await add({ kind: "chapter", parent_id: book.id, title: "One" });
+	const inside = await add({
+		kind: "snippet",
+		parent_id: chapter.id,
+		extra: "a",
+		meta: { type: "quote" },
+	});
+	const whole = await add({
+		kind: "snippet",
+		parent_id: book.id,
+		body: "b",
+		meta: { type: "text" },
+	});
+	const page = await add({ kind: "note", title: "Drawn small" });
+	await add({ kind: "snippet", parent_id: page.id, body: "four", meta: { type: "text" } });
+
+	const all = await (await call("/entries?kind=note")).json<{ id: string; lines?: unknown }[]>();
+	expect(all.find((e) => e.id === page.id)?.lines).toEqual([["text", 4]]);
+
+	const history = await (await call("/history")).json<{ things: number[]; notes: number[] }>();
+	expect(history.things).toEqual(expect.arrayContaining([book.created_at, page.created_at]));
+	expect(history.notes).toEqual(expect.arrayContaining([inside.created_at, whole.created_at]));
+	expect(history.notes).toEqual(history.notes.toSorted((a, b) => a - b));
+
+	const at = inside.created_at;
+	const that = await (
+		await call(`/entries?kind=snippet&after=${at}&before=${at + 1}`)
+	).json<{ created_at: number }[]>();
+	expect(that.length).toBeGreaterThan(0);
+	expect(that.every((n) => n.created_at === at)).toBe(true);
 });

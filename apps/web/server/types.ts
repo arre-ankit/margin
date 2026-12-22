@@ -27,4 +27,5 @@ export type EntryRow = {
 	links?: number;
 	snippets?: number;
 	tries?: string | null;
+	lines?: string | null;
 };

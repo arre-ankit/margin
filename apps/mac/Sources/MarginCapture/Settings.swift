@@ -69,6 +69,7 @@ struct SettingsView: View {
 			} footer: {
 				Text("Everything is saved on this Mac first, then synced to the website.")
 			}
+			Section { ThemePicker() }
 			Section("Capture") {
 				Toggle(isOn: $store.copies) {
 					Text("Save what I copy")

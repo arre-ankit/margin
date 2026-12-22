@@ -31,6 +31,7 @@ struct MarginApp: App {
 						Button(kind.many) { store.go(.kind(kind.id)) }
 							.keyboardShortcut(KeyEquivalent(Character("\(i + 2)")))
 					}
+					Button(Words.history) { store.go(.history) }.keyboardShortcut("6")
 					Button(Kind.find.many) { store.go(.finds("")) }.keyboardShortcut("0")
 					Divider()
 					Button("Sync now") { Task { await store.sync() } }.keyboardShortcut("r")
@@ -59,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 		menu.delegate = self
 		item.menu = menu
 		HotKeys.shared.onPress = { Actions.run($0) }
+		Theme.shared.apply()
 		Store.shared.start()
 		Clipboard.shared.reset()
 		NSApp.servicesProvider = self

@@ -91,6 +91,7 @@ struct PageView: View {
 			ScrollView {
 				VStack(alignment: .leading, spacing: 36) {
 					heading(e).padding(.leading, inset)
+					if e.kind == "book" { BookEdge(book: e, open: store.open).padding(.leading, inset) }
 					if e.kind == "book" { chapters(e).padding(.leading, inset) }
 					body(e, notes, wide)
 					if let parent = store.entry(e.parent_id), e.kind == "chapter" { turn(e, in: parent).padding(.leading, inset) }
@@ -196,13 +197,17 @@ struct PageView: View {
 
 	private func heading(_ e: Entry) -> some View {
 		let live = store.page?.id == id
-		return VStack(alignment: .leading, spacing: 12) {
+		// Pages and books show their topics under the name, where you can change them.
+		let tagged = e.kind == "note" || e.kind == "book"
+		return HStack(alignment: .bottom, spacing: 32) {
+			if e.kind == "book" { BookCover(e: e).frame(width: 150) }
+			VStack(alignment: .leading, spacing: 12) {
 			HStack(spacing: 6) {
 				if let parent = store.entry(e.parent_id) {
 					Button(parent.name) { store.open(parent) }.buttonStyle(.plain)
 				} else {
 					Text(Kind.of(e.kind).one)
-					if let topic = e.topic {
+					if let topic = e.topic, !tagged {
 						Text("·")
 						Button(topic) { store.go(.topic(topic)) }.buttonStyle(.plain)
 					}
@@ -234,6 +239,8 @@ struct PageView: View {
 					"Select text in any app and press \(store.shortcuts[.text]?.label ?? ""), or \(store.shortcuts[.shot]?.label ?? "") for a screenshot."
 				)
 				.font(.system(size: 13)).foregroundStyle(.secondary)
+			}
+			if tagged { TopicTags(e: e) { store.go(.topic($0)) } }
 			}
 		}
 	}
@@ -319,6 +326,7 @@ struct PageView: View {
 
 struct EditSheet: View {
 	let e: Entry
+	private var hasTopic: Bool { e.kind == "video" || e.kind == "problem" }
 	@ObservedObject private var store = Store.shared
 	@Environment(\.dismiss) private var dismiss
 	@State private var name = ""
@@ -328,14 +336,14 @@ struct EditSheet: View {
 		VStack(alignment: .leading, spacing: 14) {
 			Text("\(Words.edit) \(Kind.of(e.kind).one.lowercased())").font(Look.book(24))
 			TextField(Words.name, text: $name)
-			// Chapters always share their book's topic.
-			if e.parent_id == nil { TopicField(topic: $topic) }
+			// Chapters always share their book's topic. Pages and books change theirs on the page itself.
+			if hasTopic { TopicField(topic: $topic) }
 			HStack {
 				Spacer()
 				Button(Words.cancel) { dismiss() }.keyboardShortcut(.cancelAction)
 				Button(Words.save) {
 					var fields: [String: Any] = ["title": clean]
-					if e.parent_id == nil { fields["topic"] = topic }
+					if hasTopic { fields["topic"] = topic }
 					Task { await store.edit(e, fields) }
 					dismiss()
 				}
@@ -409,7 +417,7 @@ struct LeafView: View {
 
 	@ViewBuilder private var place: some View {
 		HStack(spacing: 4) {
-			if let page = e.meta.anchor?.page {
+			if let page = store.pdfPage(e) {
 				// The PDF lives on the website, which opens it at this very highlight.
 				Link("p. \(page)", destination: URL(string: "?note=\(e.id)", relativeTo: store.webURL(e.parent_id))!.absoluteURL)
 					.help("Open the PDF at page \(page) on the website")

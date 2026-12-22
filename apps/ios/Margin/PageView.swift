@@ -90,6 +90,7 @@ struct PageView: View {
 			ScrollView {
 				VStack(alignment: .leading, spacing: 40) {
 					heading(e, count: notes.count)
+					if e.kind == "book" { BookEdge(book: e) { open($0) } }
 					if e.kind == "book" { chapters(e) }
 					body(e, notes)
 					if e.kind == "chapter", let book = store.entry(e.parent_id) { turn(e, in: book) }
@@ -152,21 +153,24 @@ struct PageView: View {
 
 	private func heading(_ e: Entry, count: Int) -> some View {
 		let live = store.page?.id == id
+		// Pages and books show their topics under the name, where you can change them.
+		let tagged = e.kind == "note" || e.kind == "book"
 		return VStack(alignment: .leading, spacing: 12) {
 			if let parent = store.entry(e.parent_id) {
 				Button(parent.name) { open(parent) }.font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
 			} else {
-				Text([Kind.of(e.kind).one, e.topic].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
+				Text([Kind.of(e.kind).one, tagged ? nil : e.topic].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
 			}
 			HStack(alignment: .top, spacing: 18) {
 				Text(e.name).font(Look.book(32)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
 				if e.kind == "book" {
 					Spacer(minLength: 0)
-					Cover(e: e).frame(width: 78)
+					BookCover(e: e).frame(width: 92)
 				}
 			}
 			let about = [e.meta.author, e.meta.length.map(clock), e.meta.published.map { String($0.prefix(4)) }].compactMap { $0 }.filter { !$0.isEmpty }
 			if !about.isEmpty { Text(about.joined(separator: " · ")).foregroundStyle(.secondary) }
+			if tagged { TopicTags(e: e) { open.go(.topic($0)) } }
 			if e.kind == "video" { WatchPicker(e: e) }
 			if e.kind == "problem" { ProblemFacts(e: e, testing: testing(e)) }
 			HStack(spacing: 16) {
@@ -281,9 +285,9 @@ struct Leaf: View {
 	private var type: String { e.meta.type ?? "text" }
 	var body: some View {
 		VStack(alignment: .leading, spacing: 10) {
-			if e.meta.anchor != nil || e.meta.t != nil || e.pending {
+			if store.pdfPage(e) != nil || e.meta.t != nil || e.pending {
 				HStack(spacing: 6) {
-					if let page = e.meta.anchor?.page {
+					if let page = store.pdfPage(e) {
 						Link("p. \(page)", destination: URL(string: "?note=\(e.id)", relativeTo: store.webURL(e.parent_id))!.absoluteURL)
 							.accessibilityHint("Opens the PDF on the website")
 					}
@@ -443,6 +447,7 @@ struct EditNoteSheet: View {
 
 struct EditPageSheet: View {
 	let e: Entry
+	private var hasTopic: Bool { e.kind == "video" || e.kind == "problem" }
 	@Environment(\.dismiss) private var dismiss
 	@State private var name = ""
 	@State private var topic = ""
@@ -451,8 +456,8 @@ struct EditPageSheet: View {
 		NavigationStack {
 			Form {
 				Section(Words.name) { TextField(Words.name, text: $name, axis: .vertical) }
-				// Chapters always share their book's topic.
-				if e.parent_id == nil { TopicSection(topic: $topic) }
+				// Chapters always share their book's topic. Pages and books change theirs on the page itself.
+				if hasTopic { TopicSection(topic: $topic) }
 			}
 			.navigationTitle("\(Words.edit) \(Kind.of(e.kind).one.lowercased())").navigationBarTitleDisplayMode(.inline)
 			.toolbar {
@@ -460,7 +465,7 @@ struct EditPageSheet: View {
 				ToolbarItem(placement: .confirmationAction) {
 					Button(Words.save, systemImage: "checkmark") {
 						var fields: [String: Any] = ["title": clean]
-						if e.parent_id == nil { fields["topic"] = topic }
+						if hasTopic { fields["topic"] = topic }
 						Task { await Store.shared.edit(e, fields) }
 						dismiss()
 					}

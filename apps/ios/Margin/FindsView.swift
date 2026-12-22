@@ -45,7 +45,8 @@ struct FindsView: View {
 				case .find(let id, let around): OneFind(id: id, around: around).navigationTransition(.zoom(sourceID: id, in: room))
 				case .page(let id, let focus): PageView(id: id, focus: focus)
 				case .shelf(let kind): ShelfView(kind: kind)
-				case .topic(let name): HomeView(topic: name)
+				case .topic(let name): TopicView(topic: name)
+				case .history: History()
 				case .trash: TrashView()
 				case .settings: SettingsView()
 				}

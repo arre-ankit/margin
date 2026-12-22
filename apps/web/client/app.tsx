@@ -3,12 +3,17 @@ import { api, create, useApi } from "./api.ts";
 import type { Entry, Kind } from "./api.ts";
 import { BookFields } from "./book-search.tsx";
 import { chapterLines } from "./chapters.ts";
+import { Cover } from "./cover.tsx";
 import { EntryView, Peek } from "./entry.tsx";
 import { Finds } from "./finds-view.tsx";
+import { History } from "./history.tsx";
 import { A, go, useUrl } from "./router.tsx";
 import { Trash } from "./trash.tsx";
-import { againAt, day, isDue } from "./problems.ts";
-import { KINDS, WATCH, watchOf, WORDS } from "./words.ts";
+import { againAt, day, isDue, resultOf } from "./problems.ts";
+import { ThemeButton } from "./theme.tsx";
+import { HistoryIcon, Icon } from "./icons.tsx";
+import { count, Flags, MiniPage, topicsOf } from "./kept.tsx";
+import { KINDS, RESULTS, WATCH, watchOf, WORDS } from "./words.ts";
 import { METHOD, openWithPasskey, passkeysWork, SecurityDialog } from "./security.tsx";
 import {
 	clock,
@@ -60,6 +65,12 @@ export function App() {
 		);
 	}, [open]);
 	useEffect(() => setPeek(null), [url.pathname]);
+	const tabs = useRef<HTMLElement>(null);
+	// On a phone the tabs scroll sideways, so bring the one you're on into view.
+	useEffect(() => {
+		const on = tabs.current?.querySelector<HTMLElement>("[aria-current]");
+		tabs.current?.scrollTo({ left: (on?.offsetLeft ?? 0) - tabs.current.offsetLeft - 40 });
+	}, [url.pathname, ready]);
 	const onFinds = /^\/finds(?:\/|$)/.test(url.pathname);
 	useLayoutEffect(() => {
 		document.documentElement.dataset.side = onFinds ? "finds" : "notes";
@@ -87,21 +98,22 @@ export function App() {
 	return (
 		<>
 			<header className="top">
-				<A href="/" className="wordmark">
-					{import.meta.env.DEV ? "Margin Local" : "Margin"}
-				</A>
-				<nav className="sides" aria-label="Side">
-					<A href="/" aria-current={onFinds ? undefined : "true"}>
-						{WORDS.notes}
+				<div className="top-start">
+					<A href="/" className="wordmark">
+						Margin
+						{import.meta.env.DEV && <span> Local</span>}
 					</A>
-					<A href="/finds" aria-current={onFinds ? "true" : undefined}>
-						{KINDS.find.many}
-					</A>
-				</nav>
-				{onFinds ? (
-					<span className="grow" />
-				) : (
-					<nav className="shelves" aria-label="Main">
+					<nav className="sides" aria-label="Side">
+						<A href="/" aria-current={onFinds ? undefined : "true"}>
+							{WORDS.notes}
+						</A>
+						<A href="/finds" aria-current={onFinds ? "true" : undefined}>
+							{KINDS.find.many}
+						</A>
+					</nav>
+				</div>
+				{!onFinds && (
+					<nav ref={tabs} className="shelves" aria-label="Main">
 						<A href="/" aria-current={path === "/" || topic ? "page" : undefined}>
 							{WORDS.everything}
 						</A>
@@ -112,32 +124,50 @@ export function App() {
 						))}
 					</nav>
 				)}
-				<A href="/trash" className="button" aria-current={path === "/trash" ? "page" : undefined}>
-					{WORDS.trash}
-				</A>
-				{hasLock && (
-					<button type="button" onClick={() => setSecurity(true)}>
-						{WORDS.security}
-					</button>
-				)}
-				<button
-					type="button"
-					className="primary"
-					onClick={() =>
-						onFinds
-							? window.dispatchEvent(new Event("save-find"))
-							: setAdding(shelf?.kind ?? "note")
-					}
-				>
-					{onFinds ? (
-						<>
-							<span className="roomy">{WORDS.saveFind}</span>
-							<span className="tight">{WORDS.save}</span>
-						</>
-					) : (
-						WORDS.new
+				<div className="tools">
+					<A
+						href="/history"
+						className="button"
+						title={WORDS.history}
+						aria-label={WORDS.history}
+						aria-current={path === "/history" ? "page" : undefined}
+					>
+						<HistoryIcon />
+					</A>
+					<A
+						href="/trash"
+						className="button"
+						title={WORDS.trash}
+						aria-label={WORDS.trash}
+						aria-current={path === "/trash" ? "page" : undefined}
+					>
+						<Icon name="trash" />
+					</A>
+					<ThemeButton />
+					{hasLock && (
+						<button
+							type="button"
+							title={WORDS.security}
+							aria-label={WORDS.security}
+							onClick={() => setSecurity(true)}
+						>
+							<Icon name="lock" />
+						</button>
 					)}
-				</button>
+					<button
+						type="button"
+						className="primary"
+						title={onFinds ? WORDS.saveFind : WORDS.new}
+						aria-label={onFinds ? WORDS.saveFind : WORDS.new}
+						onClick={() =>
+							onFinds
+								? window.dispatchEvent(new Event("save-find"))
+								: setAdding(shelf?.kind ?? "note")
+						}
+					>
+						<Icon name="plus" />
+					</button>
+				</div>
 			</header>
 			<div className={peek ? "stage with-peek" : "stage"}>
 				<main>
@@ -151,6 +181,8 @@ export function App() {
 						<EntryView key={id} id={id} note={url.searchParams.get("note")} onPeek={setPeek} />
 					) : path === "/trash" ? (
 						<Trash />
+					) : path === "/history" ? (
+						<History />
 					) : shelf ? (
 						<Shelf key={path} {...shelf} onAdd={() => setAdding(shelf.kind)} />
 					) : (
@@ -234,25 +266,9 @@ function againText(e: Entry) {
 }
 
 export function EntryTile({ e }: { e: Entry }) {
-	const cover = e.files.find((f) => f.role === "media");
 	return (
 		<A href={pathOf(e)} className={`card tile tile-${e.kind}`}>
-			{e.kind === "book" &&
-				(cover || e.meta.cover ? (
-					<img
-						src={
-							cover
-								? `/api/files/${cover.id}`
-								: `https://covers.openlibrary.org/b/id/${Number(e.meta.cover)}-L.jpg`
-						}
-						alt=""
-						loading="lazy"
-					/>
-				) : (
-					<span className="plain-cover" aria-hidden="true">
-						{e.title}
-					</span>
-				))}
+			{e.kind === "book" && <Cover e={e} />}
 			{e.kind === "video" && e.meta.youtube && (
 				<img src={`https://i.ytimg.com/vi/${e.meta.youtube}/mqdefault.jpg`} alt="" loading="lazy" />
 			)}
@@ -262,16 +278,71 @@ export function EntryTile({ e }: { e: Entry }) {
 					{[
 						e.meta.author || KIND_LABEL[e.kind],
 						e.meta.length && clock(e.meta.length),
-						e.kind === "video" && watchOf(e).label,
 						e.meta.difficulty,
 						e.kind === "problem" && againText(e),
-						e.topic,
+						e.kind !== "video" && topicsOf(e).join(", "),
 						e.snippets && `${e.snippets} ${e.snippets === 1 ? "note" : "notes"}`,
 					]
 						.filter(Boolean)
 						.join(" · ")}
 				</small>
 			</span>
+		</A>
+	);
+}
+
+/** A page as a small sheet of paper, or a book with a flag for each of its notes. */
+function KeptTile({ e }: { e: Entry }) {
+	return (
+		<A href={pathOf(e)} className={`kept-tile kept-${e.kind}`}>
+			{e.kind === "book" ? (
+				<span className="flagged">
+					<Flags id={e.id} n={e.snippets} />
+					<Cover e={e} small />
+				</span>
+			) : (
+				<MiniPage e={e} />
+			)}
+			<strong>{nameOf(e)}</strong>
+			<small>
+				{[e.meta.author, e.snippets > 0 && count(e.snippets, "note")]
+					.filter(Boolean)
+					.map((line) => (
+						<span key={String(line)}>{line}</span>
+					))}
+			</small>
+		</A>
+	);
+}
+
+/** Up means you needed less help. */
+function ProblemRow({ e }: { e: Entry }) {
+	const tries = [...(e.tries ?? [])]
+		.sort((a, b) => a[0] - b[0])
+		.flatMap(([, how]) => resultOf(how) ?? [])
+		.slice(-6);
+	// Results go from the best to the worst in words.json.
+	const y = (r: (typeof tries)[number]) => 5 + RESULTS.indexOf(r) * 14;
+	const w = 90 / Math.max(3, tries.length);
+	const due = isDue(e.tries);
+	return (
+		<A href={pathOf(e)} className="problem-row">
+			<span>
+				<strong>{nameOf(e)}</strong>
+				<small>{e.meta.difficulty}</small>
+			</span>
+			<svg
+				viewBox="0 0 90 40"
+				role="img"
+				aria-label={tries.map((r) => r.label).join(", ") || WORDS.notTried}
+			>
+				<path d="M0 38H90" className="floor" />
+				<path
+					d={tries.map((r, i) => `${i ? "V" : "M0 "}${y(r)}H${(i + 1) * w}`).join("")}
+					className="steps"
+				/>
+			</svg>
+			<small className={due ? "due" : ""}>{againText(e)}</small>
 		</A>
 	);
 }
@@ -334,7 +405,7 @@ function Everything({ topic, ai, q }: { topic: string | null; ai: boolean; q: st
 	const recent = list.data ?? [];
 	const all = [...recent, ...older.filter((o) => !recent.some((r) => r.id === o.id))];
 	const items = q
-		? (found.data ?? []).filter((e) => e.kind !== "find" && (!topic || e.topic === topic))
+		? (found.data ?? []).filter((e) => e.kind !== "find" && (!topic || topicsOf(e).includes(topic)))
 		: all.filter((e) => e.kind !== "chapter" && !isBareTry(e));
 	const error = q ? found.error : list.error;
 	const finds = q && !topic ? (found.data ?? []).filter((e) => e.kind === "find").length : 0;
@@ -407,24 +478,31 @@ function Everything({ topic, ai, q }: { topic: string | null; ai: boolean; q: st
 				</p>
 			)}
 			{q && found.data && !items.length && <p className="muted">Nothing matches “{q}”.</p>}
-			<Wall
-				items={items}
-				first={
-					q ? undefined : (
-						<div className="card new-note">
-							<Composer topic={topic} placeholder={WORDS.writeNote} />
-						</div>
-					)
-				}
-			/>
-			{!q && recent.length >= 200 && (
+			{topic && !q ? (
+				<>
+					<About items={items} />
+					{list.data?.length === 0 && <p className="muted">{WORDS.nothingAbout}</p>}
+				</>
+			) : (
+				<Wall
+					items={items}
+					first={
+						q ? undefined : (
+							<div className="card new-note">
+								<Composer placeholder={WORDS.writeNote} />
+							</div>
+						)
+					}
+				/>
+			)}
+			{!q && !topic && recent.length >= 200 && (
 				<button
 					type="button"
 					className="more"
 					onClick={() =>
-						void api<Array<Entry>>(
-							`/entries?before=${all.at(-1)!.created_at}${topic ? `&topic=${encodeURIComponent(topic)}` : ""}`,
-						).then((more) => setOlder([...older, ...more]))
+						void api<Array<Entry>>(`/entries?before=${all.at(-1)!.created_at}`).then((more) =>
+							setOlder([...older, ...more]),
+						)
 					}
 				>
 					{WORDS.showMore}
@@ -432,6 +510,38 @@ function Everything({ topic, ai, q }: { topic: string | null; ai: boolean; q: st
 			)}
 		</>
 	);
+}
+
+/** Things of one kind, the way their own tab shows them. */
+function Things({ kind, items }: { kind: Kind; items: Array<Entry> }) {
+	return (
+		<div className={`shelf shelf-${kind}`}>
+			{items.map((e) =>
+				kind === "video" ? (
+					<EntryTile key={e.id} e={e} />
+				) : kind === "problem" ? (
+					<ProblemRow key={e.id} e={e} />
+				) : (
+					<KeptTile key={e.id} e={e} />
+				),
+			)}
+		</div>
+	);
+}
+
+/** What you saved about a topic. Your notes are inside each thing, and searching still finds them. */
+function About({ items }: { items: Array<Entry> }) {
+	return SHELVES.map(({ kind, label }) => {
+		const these = items.filter((e) => e.kind === kind);
+		return (
+			these.length > 0 && (
+				<section key={kind}>
+					<h2>{label}</h2>
+					<Things kind={kind} items={these} />
+				</section>
+			)
+		);
+	});
 }
 
 function Shelf({
@@ -488,11 +598,7 @@ function Shelf({
 			{[...groups].map(([topic, items]) => (
 				<section key={topic}>
 					<h2>{topic}</h2>
-					<div className={`shelf shelf-${kind}`}>
-						{items.map((e) => (
-							<EntryTile key={e.id} e={e} />
-						))}
-					</div>
+					<Things kind={kind} items={items} />
 				</section>
 			))}
 		</>

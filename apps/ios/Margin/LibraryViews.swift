@@ -7,14 +7,11 @@ extension View {
 }
 
 struct HomeView: View {
-	var topic: String?
 	@ObservedObject private var store = Store.shared
 	@Environment(\.horizontalSizeClass) private var size
-	@Environment(\.open) private var open
 	@State private var limit = 60
-	@State private var creating = false
 	var body: some View {
-		let all = store.entries.filter { $0.kind != "chapter" && !$0.isBareTry && (topic == nil || $0.topic == topic) }
+		let all = store.entries.filter { $0.kind != "chapter" && !$0.isBareTry }
 		ScrollView {
 			Wall(items: Array(all.prefix(limit)), columns: size == .regular ? 3 : 1).padding(.horizontal, 16).padding(.top, 4)
 			if all.count > limit { Button(Words.showMore) { limit += 60 }.buttonStyle(.glass).padding() }
@@ -27,13 +24,56 @@ struct HomeView: View {
 					description: Text("Press + to start a page, or share something to Margin from another app."))
 			}
 		}
-		.navigationTitle(topic ?? Words.everything)
-		.toolbar {
-			// Everything already has a + from its tab.
-			if topic != nil { ToolbarItem(placement: .topBarTrailing) { Button(Words.new, systemImage: "plus") { creating = true } } }
+		.navigationTitle(Words.everything)
+		.refreshable { await store.sync() }
+	}
+}
+
+/// What you saved about a topic. Your notes are inside each thing.
+struct TopicView: View {
+	let topic: String
+	@ObservedObject private var store = Store.shared
+	@Environment(\.open) private var open
+	@State private var creating = false
+	var body: some View {
+		let groups = store.about(topic)
+		ScrollView {
+			VStack(alignment: .leading, spacing: 28) {
+				ForEach(groups, id: \.kind) { kind, items in
+					VStack(alignment: .leading, spacing: 12) {
+						Text(kind.many).font(.headline).padding(.horizontal, 4)
+						Things(kind: kind, items: items)
+					}
+				}
+			}
+			.frame(maxWidth: .infinity, alignment: .leading).padding(16)
 		}
+		.fillsScreen()
+		.overlay { if groups.isEmpty { ContentUnavailableView(Words.nothingAbout, systemImage: "number") } }
+		.navigationTitle(topic)
+		.toolbar { ToolbarItem(placement: .topBarTrailing) { Button(Words.new, systemImage: "plus") { creating = true } } }
 		.sheet(isPresented: $creating) { NewPageSheet(kind: .page, inTopic: topic) { open($0) } }
 		.refreshable { await store.sync() }
+	}
+}
+
+/// Things of one kind, the way their own screen shows them.
+struct Things: View {
+	let kind: Kind
+	let items: [Entry]
+	@Environment(\.horizontalSizeClass) private var size
+	@Environment(\.open) private var open
+	var body: some View {
+		if kind == .page || kind == .book {
+			LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 200), spacing: 20, alignment: .top)], alignment: .leading, spacing: 28) {
+				ForEach(items) { KeptTile(e: $0) { open($0) } }
+			}
+			.padding(.top, 4)
+		} else if kind == .problem {
+			VStack(spacing: 0) { ForEach(items) { ProblemRow(e: $0, wide: size == .regular) { open($0) } } }
+		} else {
+			LazyVStack(spacing: 14) { ForEach(items) { PageCard(e: $0) } }
+		}
 	}
 }
 
@@ -90,29 +130,6 @@ struct NoteCard: View {
 	}
 }
 
-struct Cover: View {
-	let e: Entry
-	var body: some View {
-		Group {
-			if e.file("media") != nil {
-				Color.clear.overlay(alignment: .top) { Picture(e: e, fill: true) }
-			} else if let cover = e.meta.cover {
-				AsyncImage(url: URL(string: "https://covers.openlibrary.org/b/id/\(cover)-L.jpg")) {
-					$0.resizable().aspectRatio(contentMode: .fill)
-				} placeholder: {
-					Look.sunk
-				}
-			} else {
-				Text(e.title).font(Look.book(17)).foregroundStyle(Color(white: 0.95)).multilineTextAlignment(.leading).minimumScaleFactor(0.6)
-					.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-					.background(Color(red: 0.173, green: 0.29, blue: 0.267))
-			}
-		}
-		.aspectRatio(2 / 3, contentMode: .fit)
-		.clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-	}
-}
-
 struct PageCard: View {
 	let e: Entry
 	@ObservedObject private var store = Store.shared
@@ -120,7 +137,7 @@ struct PageCard: View {
 	var body: some View {
 		Button { open(e) } label: {
 			HStack(spacing: 16) {
-				if e.kind == "book" { Cover(e: e).frame(width: 58) }
+				if e.kind == "book" { BookCover(e: e).frame(width: 58) }
 				if let id = e.meta.youtube {
 					AsyncImage(url: URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")) { $0.resizable().aspectRatio(contentMode: .fill) } placeholder: { Look.sunk }
 						.frame(width: 104, height: 58).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -187,22 +204,7 @@ struct ShelfView: View {
 				ForEach(names, id: \.self) { topic in
 					VStack(alignment: .leading, spacing: 12) {
 						Text(topic).font(.headline).padding(.horizontal, 4)
-						if kind == .book {
-							LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 16, alignment: .top)], spacing: 22) {
-								ForEach(groups[topic] ?? []) { book in
-									Button { open(book) } label: {
-										VStack(alignment: .leading, spacing: 8) {
-											Cover(e: book)
-											Text(book.name).font(Look.book(16)).lineLimit(2).multilineTextAlignment(.leading)
-											if let author = book.meta.author { Text(author).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
-										}
-									}
-									.buttonStyle(.plain)
-								}
-							}
-						} else {
-							LazyVStack(spacing: 14) { ForEach(groups[topic] ?? []) { PageCard(e: $0) } }
-						}
+						Things(kind: kind, items: groups[topic] ?? [])
 					}
 				}
 			}
@@ -353,6 +355,7 @@ struct SettingsView: View {
 					Lock.available
 						? "Asks when Margin opens, and after 15 minutes away." : "Set a passcode for your \(Device.name) first.")
 			}
+			Section { ThemePicker() }
 			Section("Save from other apps") {
 				Label("Select text, a link or a picture, tap Share, then choose Margin.", systemImage: "square.and.arrow.up")
 				Label("Or copy it, then tap Paste in the bar above the tabs.", systemImage: "doc.on.clipboard")

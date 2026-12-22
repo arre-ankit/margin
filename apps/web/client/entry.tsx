@@ -12,9 +12,12 @@ import {
 	useApi,
 } from "./api.ts";
 import type { Anchor, Entry, EntryPage, Mark } from "./api.ts";
+import { BookEdge } from "./book-edge.tsx";
+import { Cover } from "./cover.tsx";
 import { Leaf } from "./leaf.tsx";
 import { A, go } from "./router.tsx";
 import { againAt, day, isDue } from "./problems.ts";
+import { Topics } from "./kept.tsx";
 import { STAGES, WATCH, watchOf, WORDS } from "./words.ts";
 import {
 	Composer,
@@ -194,6 +197,7 @@ export function EntryView({
 					reading={showPdf}
 					onRead={pdf && entry.kind !== "book" ? () => setReading(!reading) : undefined}
 				/>
+				{entry.kind === "book" && <BookEdge chapters={chapters} />}
 				{entry.kind === "book" && (
 					<Chapters
 						book={entry}
@@ -408,143 +412,156 @@ function Heading({
 	const [error, setError] = useState("");
 	const topics = useApi<Array<{ name: string }>>(editing ? "/topics" : null);
 	const top = !entry.parent_id;
+	// Pages and books show their topics under the name, where you can change them.
+	const tagged = entry.kind === "note" || entry.kind === "book";
 	const again = againAt(entry.tries ?? []);
 	return (
-		<header className="heading">
-			<p className="trail">
-				{trail.map((t) => (
-					<A key={t.id} href={pathOf(t)}>
-						{nameOf(t)}
-					</A>
-				))}
-				{top && entry.topic && <A href={`/t/${encodeURIComponent(entry.topic)}`}>{entry.topic}</A>}
-			</p>
-			{editing ? (
-				<form
-					className="edit-heading"
-					onSubmit={(e) => {
-						e.preventDefault();
-						const form = new FormData(e.currentTarget);
-						const page = Number(form.get("page"));
-						patch(entry.id, {
-							title: String(form.get("title")),
-							...(top && { topic: String(form.get("topic")) }),
-							...(entry.kind === "chapter" &&
-								page > 0 && { meta: { startPage: Math.floor(page) } }),
-						}).then(
-							() => setEditing(false),
-							(error_: Error) => setError(error_.message),
-						);
-					}}
-				>
-					<label>
-						{WORDS.name}
-						<input name="title" defaultValue={entry.title} required autoFocus />
-					</label>
-					{top && (
-						<label>
-							{WORDS.topic}
-							<input name="topic" list="edit-topics" defaultValue={entry.topic ?? ""} />
-							<datalist id="edit-topics">
-								{topics.data?.map((t) => (
-									<option key={t.name} value={t.name} />
-								))}
-							</datalist>
-						</label>
+		<header className={`heading ${entry.kind === "book" ? "heading-book" : ""}`}>
+			{entry.kind === "book" && <Cover e={entry} />}
+			<div>
+				<p className="trail">
+					{trail.map((t) => (
+						<A key={t.id} href={pathOf(t)}>
+							{nameOf(t)}
+						</A>
+					))}
+					{top && !tagged && entry.topic && (
+						<A href={`/t/${encodeURIComponent(entry.topic)}`}>{entry.topic}</A>
 					)}
-					{entry.kind === "chapter" && (
+				</p>
+				{editing ? (
+					<form
+						className="edit-heading"
+						onSubmit={(e) => {
+							e.preventDefault();
+							const form = new FormData(e.currentTarget);
+							const page = Number(form.get("page"));
+							patch(entry.id, {
+								title: String(form.get("title")),
+								...(top && !tagged && { topic: String(form.get("topic")) }),
+								...(entry.kind === "chapter" &&
+									page > 0 && { meta: { startPage: Math.floor(page) } }),
+							}).then(
+								() => setEditing(false),
+								(error_: Error) => setError(error_.message),
+							);
+						}}
+					>
 						<label>
-							Starts on page of the book’s PDF
-							<input name="page" type="number" min={1} defaultValue={entry.meta.startPage ?? ""} />
+							{WORDS.name}
+							<input name="title" defaultValue={entry.title} required autoFocus />
 						</label>
-					)}
-					{entry.kind === "chapter" && onRead && <PdfControl entry={entry} inherited={!ownPdf} />}
-					{error && <p className="error">{error}</p>}
-					<div className="row">
-						<DeleteButton
-							label={WORDS.delete}
-							onDelete={() =>
-								remove(entry.id).then(
-									() => go(entry.parent_id ? `/e/${entry.parent_id}` : "/", true),
-									(error_: Error) => setError(error_.message),
-								)
-							}
-						/>
-						<span className="grow" />
-						<button type="button" onClick={() => setEditing(false)}>
-							Cancel
-						</button>
-						<button type="submit" className="primary">
-							Save
-						</button>
-					</div>
-				</form>
-			) : (
-				<>
-					<h1>{nameOf(entry)}</h1>
-					<div className="row byline">
-						{entry.meta.author && <span>{entry.meta.author}</span>}
-						{entry.meta.length && <span>{clock(entry.meta.length)}</span>}
-						{entry.meta.published && <span>{entry.meta.published.slice(0, 4)}</span>}
-						{entry.meta.number && <span>{entry.meta.number}</span>}
-						{entry.meta.difficulty && <span>{entry.meta.difficulty}</span>}
-						{/* The patterns give the answer away, so they stay out of sight while you test yourself. */}
-						{!testing && entry.meta.patterns && (
-							<span className="patterns">{entry.meta.patterns.join(", ")}</span>
+						{top && !tagged && (
+							<label>
+								{WORDS.topic}
+								<input name="topic" list="edit-topics" defaultValue={entry.topic ?? ""} />
+								<datalist id="edit-topics">
+									{topics.data?.map((t) => (
+										<option key={t.name} value={t.name} />
+									))}
+								</datalist>
+							</label>
 						)}
-						{again && !isDue(entry.tries) && (
-							<span>
-								{WORDS.solveAgain} {day(again)}
-							</span>
+						{entry.kind === "chapter" && (
+							<label>
+								Starts on page of the book’s PDF
+								<input
+									name="page"
+									type="number"
+									min={1}
+									defaultValue={entry.meta.startPage ?? ""}
+								/>
+							</label>
 						)}
-						{entry.meta.url && /^https?:/.test(entry.meta.url) && (
-							<a href={entry.meta.url} target="_blank" rel="noreferrer">
-								Open original ↗
-							</a>
-						)}
-						{entry.kind !== "book" && count > 0 && (
-							<span>
-								{count} {count === 1 ? "note" : "notes"}
-							</span>
-						)}
-						<button type="button" onClick={() => setEditing(true)}>
-							{WORDS.edit}
-						</button>
-						<span className="grow" />
-						{onRead
-							? !reading && (
-									<button
-										type="button"
-										className="pdf-toggle"
-										aria-expanded={false}
-										onClick={onRead}
-									>
-										{WORDS.openPdf}
-									</button>
-								)
-							: entry.kind === "chapter" && <PdfControl entry={entry} />}
-					</div>
-					{entry.kind === "video" && (
-						<div className="segmented watch" role="group" aria-label="Watching">
-							{WATCH.map((w) => (
-								<button
-									key={w.id}
-									type="button"
-									aria-pressed={watchOf(entry).id === w.id}
-									onClick={() =>
-										void patch(entry.id, { meta: { watch: w.id } }).catch((x: Error) =>
-											setError(x.message),
-										)
-									}
-								>
-									{w.label}
-								</button>
-							))}
+						{entry.kind === "chapter" && onRead && <PdfControl entry={entry} inherited={!ownPdf} />}
+						{error && <p className="error">{error}</p>}
+						<div className="row">
+							<DeleteButton
+								label={WORDS.delete}
+								onDelete={() =>
+									remove(entry.id).then(
+										() => go(entry.parent_id ? `/e/${entry.parent_id}` : "/", true),
+										(error_: Error) => setError(error_.message),
+									)
+								}
+							/>
+							<span className="grow" />
+							<button type="button" onClick={() => setEditing(false)}>
+								Cancel
+							</button>
+							<button type="submit" className="primary">
+								Save
+							</button>
 						</div>
-					)}
-					{!editing && error && <p className="error">{error}</p>}
-				</>
-			)}
+					</form>
+				) : (
+					<>
+						<h1>{nameOf(entry)}</h1>
+						<div className="row byline">
+							{entry.meta.author && <span>{entry.meta.author}</span>}
+							{entry.meta.length && <span>{clock(entry.meta.length)}</span>}
+							{entry.meta.published && <span>{entry.meta.published.slice(0, 4)}</span>}
+							{entry.meta.number && <span>{entry.meta.number}</span>}
+							{entry.meta.difficulty && <span>{entry.meta.difficulty}</span>}
+							{/* The patterns give the answer away, so they stay out of sight while you test yourself. */}
+							{!testing && entry.meta.patterns && (
+								<span className="patterns">{entry.meta.patterns.join(", ")}</span>
+							)}
+							{again && !isDue(entry.tries) && (
+								<span>
+									{WORDS.solveAgain} {day(again)}
+								</span>
+							)}
+							{entry.meta.url && /^https?:/.test(entry.meta.url) && (
+								<a href={entry.meta.url} target="_blank" rel="noreferrer">
+									Open original ↗
+								</a>
+							)}
+							{entry.kind !== "book" && count > 0 && (
+								<span>
+									{count} {count === 1 ? "note" : "notes"}
+								</span>
+							)}
+							<button type="button" onClick={() => setEditing(true)}>
+								{WORDS.edit}
+							</button>
+							<span className="grow" />
+							{onRead
+								? !reading && (
+										<button
+											type="button"
+											className="pdf-toggle"
+											aria-expanded={false}
+											onClick={onRead}
+										>
+											{WORDS.openPdf}
+										</button>
+									)
+								: entry.kind === "chapter" && <PdfControl entry={entry} />}
+						</div>
+						{tagged && <Topics entry={entry} />}
+						{entry.kind === "video" && (
+							<div className="segmented watch" role="group" aria-label="Watching">
+								{WATCH.map((w) => (
+									<button
+										key={w.id}
+										type="button"
+										aria-pressed={watchOf(entry).id === w.id}
+										onClick={() =>
+											void patch(entry.id, { meta: { watch: w.id } }).catch((x: Error) =>
+												setError(x.message),
+											)
+										}
+									>
+										{w.label}
+									</button>
+								))}
+							</div>
+						)}
+						{!editing && error && <p className="error">{error}</p>}
+					</>
+				)}
+			</div>
 		</header>
 	);
 }

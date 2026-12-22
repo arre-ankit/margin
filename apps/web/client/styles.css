@@ -18,6 +18,12 @@
 	--r: 10px;
 	--top: 56px;
 }
+:root[data-theme="light"] {
+	color-scheme: light;
+}
+:root[data-theme="dark"] {
+	color-scheme: dark;
+}
 * {
 	box-sizing: border-box;
 }
@@ -174,27 +180,83 @@ label {
 	top: 0;
 	z-index: 20;
 	height: var(--top);
-	display: flex;
+	display: grid;
+	grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr);
 	align-items: center;
 	gap: 24px;
 	padding: 0 24px;
 	background: var(--ground);
 }
-.wordmark {
-	font: 600 20px/1 var(--book);
-	letter-spacing: -0.02em;
-	text-decoration: none;
-	background: linear-gradient(var(--marker), var(--marker)) 0 78% / 100% 38% no-repeat;
-	padding: 0 3px;
+.top-start {
+	display: flex;
+	align-items: center;
+	gap: 16px;
 }
-@media (prefers-color-scheme: dark) {
-	.wordmark {
-		background-image: none;
-		color: var(--marker);
+.tools {
+	grid-column: 3;
+	justify-self: end;
+	display: flex;
+	gap: 4px;
+}
+.tools > * {
+	width: 36px;
+	min-height: 36px;
+	padding: 0;
+	border-radius: 9px;
+	color: var(--soft);
+}
+.tools > :is(:hover, [aria-current]) {
+	color: var(--ink);
+}
+.tools > [aria-current] {
+	background: var(--sunk);
+}
+.tools > .primary {
+	margin-left: 6px;
+}
+.icon {
+	width: 20px;
+	height: 20px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.7;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.icon-history {
+	width: 22px;
+	height: 22px;
+}
+.icon-history .hand {
+	fill: var(--flag);
+	stroke: none;
+}
+.icon-history :is(.ring, .hand) {
+	transform-origin: 12px 12px;
+	transition: transform 0.6s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+.button:is(:hover, :focus-visible) > .icon-history .ring {
+	transform: rotate(-40deg);
+}
+.button:is(:hover, :focus-visible) > .icon-history .hand {
+	transform: rotate(-360deg);
+}
+@media (prefers-reduced-motion: reduce) {
+	.icon-history :is(.ring, .hand) {
+		transition: none;
 	}
 }
+.wordmark {
+	font: 600 20px/1 var(--book);
+	white-space: nowrap;
+	letter-spacing: -0.02em;
+	text-decoration: none;
+	--under: light-dark(var(--marker), transparent);
+	background: linear-gradient(var(--under), var(--under)) 0 78% / 100% 38% no-repeat;
+	color: light-dark(var(--ink), var(--marker));
+	padding: 0 3px;
+}
 .top nav {
-	flex: 1;
 	display: flex;
 	gap: 4px;
 	overflow-x: auto;
@@ -1988,47 +2050,53 @@ blockquote.rich .md :is(h1, h2, h3, h4) {
 		padding: 12px 16px 40px;
 	}
 }
-/* On a phone the shelves get a row of their own, under the switch. */
-@media (max-width: 700px) {
+/* When there's no room beside it, the shelves get a row of their own, under the switch. */
+@media (max-width: 960px) {
 	[data-side="notes"] {
 		--top: 98px;
 	}
 	.top {
-		flex-wrap: wrap;
-		gap: 0 8px;
+		grid-template-columns: 1fr auto;
+		gap: 8px;
 		align-content: center;
 	}
-	.top .sides {
-		margin-right: auto;
+	.top-start {
+		gap: 10px;
 	}
-	.top > .primary {
-		order: 1;
-	}
-	.top::before {
-		content: "";
-		order: 2;
-		flex: 0 0 100%;
-	}
-	.top > .button,
-	.top > button:not(.primary) {
-		order: 4;
+	.tools {
+		grid-area: 1 / 2;
 	}
 	.top .shelves {
-		order: 3;
-		flex: 1 1 60%;
-		min-width: 0;
+		grid-column: 1 / -1;
 		margin-left: -10px;
 	}
-	.top .sides + .grow,
-	[data-side="finds"] .top::before,
-	[data-side="finds"] .top > :is(.button, button:not(.primary)),
-	.roomy {
+}
+@media (max-width: 440px) {
+	.wordmark {
+		font-size: 18px;
+	}
+	.wordmark span {
 		display: none;
 	}
-}
-@media (min-width: 701px) {
-	.tight {
-		display: none;
+	.top .sides a {
+		padding: 4px 8px;
+	}
+	.top .shelves {
+		gap: 0;
+		justify-content: space-between;
+	}
+	.top .shelves a {
+		padding: 7px 8px;
+	}
+	.tools {
+		gap: 0;
+	}
+	.tools > * {
+		width: 32px;
+		min-height: 32px;
+	}
+	.tools > .primary {
+		margin-left: 4px;
 	}
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2038,5 +2106,491 @@ blockquote.rich .md :is(h1, h2, h3, h4) {
 	}
 	.find-view[open] {
 		animation: none;
+	}
+}
+
+/* Each flag is a note. */
+:root {
+	--flag: light-dark(#f2c800, #ffe04a);
+	--paper: #fbfaf4;
+}
+.penned {
+	color: var(--pen);
+}
+.lit > span {
+	--under: light-dark(rgb(255 224 74 / 0.7), transparent);
+	background: linear-gradient(transparent 12%, var(--under) 12% 90%, transparent 90%);
+	color: light-dark(var(--ink), var(--marker));
+	box-decoration-break: clone;
+	-webkit-box-decoration-break: clone;
+}
+.flags {
+	position: absolute;
+	left: 4px;
+	right: 4px;
+	top: -11px;
+	height: 12px;
+	display: flex;
+	gap: 1px;
+}
+.flags i {
+	flex: none;
+	width: 2px;
+	background: var(--flag);
+}
+/* Notes as lines in a notebook */
+.note-lines {
+	columns: 3 300px;
+	column-gap: 44px;
+	margin-top: 18px;
+}
+.note-line {
+	display: block;
+	break-inside: avoid;
+	padding-bottom: 32px;
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+.note-line p {
+	font: 400 20px/1.4 var(--book);
+	letter-spacing: -0.01em;
+}
+.note-line:hover p {
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 4px;
+}
+.note-line small {
+	display: block;
+	margin-top: 8px;
+}
+.note-line pre {
+	background: var(--sunk);
+	border-radius: 8px;
+	padding: 14px 16px;
+	font: 13px/1.6 var(--mono);
+	overflow: hidden;
+}
+.note-line :is(img, svg) {
+	display: block;
+	width: 100%;
+	max-height: 260px;
+	object-fit: contain;
+	object-position: left;
+	background: #fff;
+	border-radius: 8px;
+}
+
+/* Pages, books and problems on their shelves */
+.shelf:is(.shelf-note, .shelf-book) {
+	grid-template-columns: repeat(auto-fill, minmax(150px, 190px));
+	gap: 36px 32px;
+	margin: 18px 0 52px;
+}
+.shelf.shelf-book {
+	margin-top: 28px;
+}
+.kept-tile {
+	display: block;
+	text-decoration: none;
+	min-width: 0;
+}
+.kept-tile strong {
+	display: block;
+	margin: 14px 0 3px;
+	font: 500 17px/1.3 var(--book);
+	overflow-wrap: anywhere;
+}
+.kept-tile small > span {
+	display: block;
+}
+.mini-page {
+	display: block;
+	width: 100%;
+	background: var(--paper);
+	box-shadow: 0 10px 24px -14px rgb(0 0 0 / 0.4);
+}
+.flagged {
+	display: block;
+	position: relative;
+}
+.flagged .flags {
+	left: 14px;
+	top: -10px;
+}
+.flagged .flags i {
+	width: 2.5px;
+}
+.cover {
+	position: relative;
+	display: block;
+	overflow: hidden;
+	border-radius: 3px 9px 9px 3px;
+}
+.cover::after {
+	content: "";
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: 8px;
+	background: rgb(0 0 0 / 0.14);
+}
+.cover > * {
+	display: flex;
+	width: 100%;
+	aspect-ratio: 3 / 4;
+	object-fit: cover;
+	object-position: top;
+}
+.cover > img {
+	position: absolute;
+	inset: 0;
+	height: 100%;
+}
+.cover-small > img {
+	inset: 0 0 0 8px;
+	margin: auto;
+	width: 66%;
+	height: auto;
+	aspect-ratio: 2 / 3;
+	border-radius: 1px 3px 3px 1px;
+	filter: drop-shadow(0 3px 5px rgb(0 0 0 / 0.35));
+}
+/* The picture already says the title. */
+.cover-small:has(img) > .plain-cover {
+	color: transparent;
+}
+.cover-small > .plain-cover {
+	padding: 14px 12px 14px 24px;
+	font-size: 18px;
+}
+.heading .plain-cover {
+	padding: 14px;
+	font-size: 16px;
+}
+.kept-tile :is(.mini-page, .flagged) {
+	transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+.kept-tile:hover :is(.mini-page, .flagged) {
+	transform: translateY(-8px);
+}
+.tile .cover {
+	border-radius: 0;
+}
+.tile .cover::after {
+	display: none;
+}
+.shelf.shelf-problem {
+	display: block;
+	margin: 12px 0 48px;
+}
+.problem-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 90px 120px;
+	gap: 28px;
+	align-items: center;
+	padding: 14px 0;
+	border-top: 1px solid var(--line);
+	text-decoration: none;
+}
+.problem-row strong {
+	font: 500 19px/1.25 var(--book);
+}
+.problem-row strong + small {
+	display: block;
+}
+.problem-row:hover strong {
+	color: var(--pen);
+}
+.problem-row > small {
+	text-align: right;
+}
+.problem-row > .due {
+	color: var(--ink);
+	font-weight: 600;
+}
+.problem-row svg {
+	width: 90px;
+	height: 40px;
+	overflow: visible;
+	fill: none;
+	stroke-width: 3;
+}
+.steps {
+	stroke: var(--pen);
+}
+.floor {
+	stroke: var(--line);
+	stroke-width: 1;
+}
+
+/* Topics on a page or a book */
+.tags {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+.heading .tags {
+	margin-top: 14px;
+}
+.tag,
+button.tag {
+	background: var(--card);
+	border-radius: 6px;
+	padding: 8px 12px;
+	min-height: 32px;
+	font: 550 13px/1.2 var(--ui);
+	text-decoration: none;
+}
+.tag:hover {
+	background: var(--sunk);
+}
+button.tag[aria-pressed="true"] {
+	background: var(--marker);
+}
+.tags > button:not(.tag) {
+	color: var(--soft);
+}
+.tag-picker {
+	flex-basis: 100%;
+	max-width: 560px;
+}
+.tag-picker input {
+	max-width: 320px;
+}
+.heading .tag-picker .tags {
+	margin-top: 10px;
+}
+
+/* A book: its cover, then its page edge with a mark for every note */
+.heading-book {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: end;
+	gap: 24px 36px;
+}
+.heading-book > .cover {
+	flex: none;
+	width: 150px;
+}
+.heading-book > div {
+	flex: 1 1 280px;
+	min-width: 0;
+}
+.edge {
+	display: flex;
+	gap: 3px;
+	margin-top: 26px;
+}
+.edge a {
+	min-width: 0;
+	color: var(--soft);
+	text-decoration: none;
+	font-size: 12px;
+	line-height: 1.3;
+}
+.edge a::before {
+	content: "";
+	display: block;
+	height: 170px;
+	margin-bottom: 12px;
+	background: repeating-linear-gradient(
+		90deg,
+		light-dark(#f3ead2, #efe9da) 0 1.4px,
+		light-dark(#b3a582, #cfc7b3) 1.4px 2px
+	);
+	transform-origin: bottom;
+	transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.edge-short a::before {
+	height: 96px;
+}
+.edge a[aria-current] {
+	color: var(--ink);
+}
+.edge a[aria-current]::before {
+	transform: scaleY(1.1);
+}
+.edge :is(b, span) {
+	display: block;
+	padding-right: 3px;
+	overflow-wrap: break-word;
+}
+.edge b {
+	font-weight: 600;
+}
+.edge-picked {
+	display: grid;
+	grid-template-columns: 110px minmax(0, 1fr);
+	gap: 24px;
+	align-items: baseline;
+	min-height: 118px;
+	margin-top: 18px;
+	text-decoration: none;
+}
+.edge-picked strong {
+	display: block;
+	font: 400 21px/1.3 var(--book);
+}
+.edge-picked p {
+	font: 300 28px/1.28 var(--book);
+	letter-spacing: -0.02em;
+	max-width: 34ch;
+	overflow-wrap: anywhere;
+}
+.edge-picked:hover p {
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 5px;
+}
+@container notes (min-width: 861px) {
+	.notes > .edge-block {
+		margin-left: 72px;
+	}
+}
+@container notes (max-width: 860px) {
+	.notes > .edge-block {
+		margin-left: 56px;
+	}
+}
+@container notes (max-width: 520px) {
+	.notes > .edge-block {
+		margin-left: 0;
+	}
+	.heading-book {
+		flex-wrap: nowrap;
+		align-items: start;
+		gap: 18px;
+	}
+	.heading-book > .cover {
+		width: 88px;
+	}
+	.heading .plain-cover {
+		padding: 8px 6px 8px 14px;
+		font-size: 11px;
+	}
+	.heading-book > div {
+		flex-basis: 0;
+	}
+	.edge-short a::before {
+		height: 72px;
+	}
+	.edge-picked {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 6px;
+	}
+	.edge-picked p {
+		font-size: 23px;
+	}
+}
+
+/* History */
+.history {
+	padding-top: 16px;
+}
+.history > header {
+	display: grid;
+	grid-template-columns: 1.1fr 1fr;
+	gap: 24px 6vw;
+	align-items: end;
+	/* Room for the longest wording, so the line never moves while you drag. */
+	min-height: 150px;
+}
+.history h1 {
+	margin: 6px 0 0;
+	font: 300 clamp(44px, 6.4vw, 92px) / 1 var(--book);
+	letter-spacing: -0.045em;
+	white-space: nowrap;
+}
+.said {
+	font: 400 23px/1.3 var(--book);
+	letter-spacing: -0.015em;
+	margin-bottom: 14px;
+	min-height: 60px;
+	max-width: 32ch;
+}
+.pen-line {
+	position: relative;
+	height: 150px;
+	margin-top: 36px;
+	touch-action: pan-y;
+	cursor: ew-resize;
+}
+.pen-line svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+	fill: none;
+	stroke-width: 1.6;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+}
+.pen-line path {
+	stroke: var(--pen);
+}
+.pen-line .later {
+	stroke: var(--line);
+}
+.nib {
+	position: absolute;
+	top: 0;
+	bottom: 20px;
+	width: 2px;
+	background: var(--flag);
+	pointer-events: none;
+}
+.nib::after {
+	content: "";
+	position: absolute;
+	left: -9px;
+	bottom: -10px;
+	width: 20px;
+	height: 20px;
+	border-radius: 50% 50% 50% 0;
+	transform: rotate(-45deg);
+	background: var(--flag);
+}
+.pen-days {
+	display: flex;
+	justify-content: space-between;
+	margin-top: 10px;
+}
+.day-notes {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+	gap: 0 44px;
+	align-items: start;
+	min-height: 190px;
+	margin: 40px 0 8px;
+}
+.day-notes > button {
+	grid-column: 1 / -1;
+	justify-self: start;
+	margin-left: -10px;
+}
+@media (max-width: 700px) {
+	.history > header {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.shelf:is(.shelf-note, .shelf-book) {
+		grid-template-columns: 1fr 1fr;
+		gap: 30px 20px;
+	}
+	.problem-row {
+		grid-template-columns: minmax(0, 1fr) 90px;
+		gap: 4px 16px;
+	}
+	.problem-row svg {
+		grid-area: 1 / 2;
+	}
+	.problem-row > small {
+		grid-area: 2 / 2;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.edge a::before,
+	.kept-tile :is(.mini-page, .flagged) {
+		transition: none;
 	}
 }

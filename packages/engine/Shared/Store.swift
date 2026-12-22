@@ -6,7 +6,7 @@ import SwiftUI
 #endif
 
 enum Route: Hashable {
-	case everything, kind(String), topic(String), finds(String), trash, settings
+	case everything, history, kind(String), topic(String), finds(String), trash, settings
 }
 
 @MainActor
@@ -56,6 +56,8 @@ final class Store: ObservableObject {
 	private var known: Snapshot
 	private var byID: [String: Entry] = [:]
 	private var inside: [String: [Entry]] = [:]
+	/// The same library as your history sees it.
+	private(set) var kept = Kept()
 	private var again = false
 	private var timer: Timer?
 
@@ -111,6 +113,7 @@ final class Store: ObservableObject {
 		guard notes != entries || likes != finds else { return }
 		byID = Dictionary(sorted.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 		inside = Dictionary(grouping: sorted.filter { $0.parent_id != nil }, by: { $0.parent_id! })
+		kept = Kept(sorted)
 		entries = notes
 		finds = likes
 	}
@@ -128,6 +131,10 @@ final class Store: ObservableObject {
 	func snippets(_ id: String) -> [Entry] { children(id).filter(\.isSnippet) }
 	func noteCount(_ id: String) -> Int { snippets(id).count + chapters(id).reduce(0) { $0 + snippets($1.id).count } }
 	func pages(_ kind: String) -> [Entry] { entries.filter { $0.kind == kind } }
+	/// What you saved about a topic, one kind at a time. Your notes are inside each thing.
+	func about(_ topic: String) -> [(kind: Kind, items: [Entry])] {
+		Kind.all.map { kind in (kind, pages(kind.id).filter { $0.isAbout(topic) }) }.filter { !$0.items.isEmpty }
+	}
 	func origin(_ e: Entry) -> String {
 		let parent = entry(e.parent_id)
 		return [entry(parent?.parent_id)?.name, parent?.name].compactMap { $0 }.joined(separator: " · ")
@@ -164,6 +171,11 @@ final class Store: ObservableObject {
 	}
 	private func visit(_ id: String) { if path.last != id { path.append(id) } }
 	/// The website sends finds on to their own side.
+	/// The page a note came from, when there's a PDF to open there.
+	func pdfPage(_ note: Entry) -> Int? {
+		let home = entry(note.parent_id)
+		return home?.file("pdf") ?? entry(home?.parent_id)?.file("pdf") == nil ? nil : note.meta.anchor?.page
+	}
 	func webURL(_ id: String?) -> URL { URL(string: id.map { "/e/\($0)" } ?? "/", relativeTo: server)!.absoluteURL }
 
 	// MARK: Capturing

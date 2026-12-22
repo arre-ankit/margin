@@ -5,6 +5,7 @@ import SwiftUI
 struct MarginApp: App {
 	@Environment(\.scenePhase) private var phase
 	@ObservedObject private var lock = Lock.shared
+	@ObservedObject private var theme = Theme.shared
 	@StateObject private var toast = ToastModel.shared
 
 	init() { Store.shared.start() }
@@ -18,6 +19,7 @@ struct MarginApp: App {
 				}
 				.overlay(alignment: .top) { ToastView(model: toast) }
 				.tint(Look.adaptive(0x1F55B8, 0xA3C1FF))
+				.preferredColorScheme(theme.choice.scheme)
 		}
 		.onChange(of: phase) { _, now in
 			switch now {

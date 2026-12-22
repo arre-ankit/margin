@@ -3,7 +3,7 @@ import PhotosUI
 import SwiftUI
 
 enum Place: Hashable {
-	case page(String, focus: String?), shelf(Kind), topic(String), find(String, around: [String]), trash, settings
+	case page(String, focus: String?), shelf(Kind), topic(String), history, find(String, around: [String]), trash, settings
 }
 
 /// Opens something in whichever tab you're in.
@@ -38,6 +38,7 @@ struct RootView: View {
 			TabView(selection: $tab) {
 				Tab(Words.everything, systemImage: "square.grid.2x2", value: 0) { Stack { HomeView() } }
 				Tab("Library", systemImage: "books.vertical", value: 1) { Stack { LibraryView() } }
+				Tab(Words.history, systemImage: "clock.arrow.circlepath", value: 4) { Stack { History() } }
 				Tab(Kind.find.many, systemImage: "bookmark", value: 3) { FindsView() }
 				Tab(value: 2, role: .search) { Stack { SearchView() } }
 			}
@@ -70,6 +71,7 @@ struct Stack<Content: View>: View {
 		NavigationStack(path: $path) {
 			content
 				.toolbar {
+					ToolbarItem(placement: .topBarTrailing) { ThemeButton() }
 					ToolbarItem(placement: .topBarTrailing) { SyncStatus() }
 					ToolbarSpacer(.fixed, placement: .topBarTrailing)
 					ToolbarItem(placement: .topBarTrailing) {
@@ -84,7 +86,8 @@ struct Stack<Content: View>: View {
 					switch place {
 					case .page(let id, let focus): PageView(id: id, focus: focus)
 					case .shelf(let kind): ShelfView(kind: kind)
-					case .topic(let name): HomeView(topic: name)
+					case .history: History()
+					case .topic(let name): TopicView(topic: name)
 					case .find(let id, let around): OneFind(id: id, around: around)
 					case .trash: TrashView()
 					case .settings: SettingsView()
@@ -96,6 +99,11 @@ struct Stack<Content: View>: View {
 			NewPageSheet(kind: kind) { path.append(.page($0.id, focus: nil)) }
 		}
 	}
+}
+
+struct History: View {
+	@Environment(\.open) private var open
+	var body: some View { HistoryView(open: { open($0) }) }
 }
 
 struct SyncStatus: View {

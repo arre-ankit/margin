@@ -30,6 +30,10 @@ public struct VideoMark: Codable, Hashable, Sendable {
 public struct Meta: Codable, Hashable, Sendable {
 	public struct Anchor: Codable, Hashable, Sendable { public var page: Int }
 	public var type: String?
+	/// The topics after the first, which is the entry's own.
+	public var topics: [String]?
+	/// The page of its book a chapter starts on.
+	public var startPage: Int?
 	public var anchor: Anchor?
 	public var strokes: [Stroke]?
 	public var t: Double?
@@ -137,16 +141,20 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
 	/// The LeetCode problem this page is about. Pages from before Margin looked them up only have the address.
 	public var leetcode: String? { kind == "problem" ? meta.leetcode ?? meta.url.flatMap(Paste.leetcode) : nil }
 	public func file(_ role: String) -> String? { files.first { $0.role == role }?.id }
-	public var name: String {
-		if !title.isEmpty { return title }
-		let text = (body.isEmpty ? extra : body)
+	/// Markdown as the words you'd read out.
+	public var plain: String {
+		(body.isEmpty ? extra : body)
 			.replacingOccurrences(of: #"(?m)^[|\s:-]+$|^\s*(?:\||#+ |```\w*)"#, with: "", options: .regularExpression)
 			.replacingOccurrences(of: #"\s*(?:(?<!\\)\||\t)\s*"#, with: " · ", options: .regularExpression)
 			.replacingOccurrences(of: #"\\([\\`*\[\]<|_.)#+>-])"#, with: "$1", options: .regularExpression)
 			.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
 			.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
 			.trimmingCharacters(in: CharacterSet(charactersIn: "#*>_ ·"))
+	}
+	public var name: String {
+		if !title.isEmpty { return title }
 		if isFind, let host { return host }
+		let text = plain
 		if !text.isEmpty { return String(text.prefix(90)) }
 		if meta.result != nil { return "Try" }
 		switch meta.type {

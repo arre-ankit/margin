@@ -44,16 +44,19 @@ export const pathOf = (e: Entry) =>
 		: e.kind === "snippet" && e.parent_id
 			? `/e/${e.parent_id}?note=${e.id}`
 			: `/e/${e.id}`;
-export function nameOf(e: Entry): string {
-	if (e.title) {
-		return e.title;
-	}
-	const text = (e.body || e.extra)
+/** Markdown as the words you'd read out. */
+export const plainText = (text: string) =>
+	text
 		.replaceAll(/^[|\s:-]+$|^\s*(?:\||#+ |```\w*)/gm, "")
 		.replaceAll(/\s*(?:(?<!\\)\||\t)\s*/g, " · ")
 		.replaceAll(/\\(?=[\\`*[\]<|_.)#+>-])/g, "")
 		.replaceAll(/[#*`>_]/g, "")
 		.replaceAll(/^[\s·]+|[\s·]+$/g, "");
+export function nameOf(e: Entry): string {
+	if (e.title) {
+		return e.title;
+	}
+	const text = plainText(e.body || e.extra);
 	if (text) {
 		return text.length > 90 ? `${text.slice(0, 90)}…` : text;
 	}

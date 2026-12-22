@@ -29,6 +29,7 @@ struct MainView: View {
 						ForEach(Kind.all) { kind in
 							Label(kind.many, systemImage: kind.symbol).badge(store.pages(kind.id).count).tag(Route.kind(kind.id))
 						}
+						Label(Words.history, systemImage: "clock.arrow.circlepath").tag(Route.history)
 					}
 					Section("Topics") {
 						ForEach(store.topics, id: \.self) { Label($0, systemImage: "number").tag(Route.topic($0)) }
@@ -46,6 +47,7 @@ struct MainView: View {
 				Group {
 					switch store.route {
 					case .everything: HomeView(title: Words.everything, topic: nil)
+					case .history: HistoryView(open: store.open)
 					case .topic(let name): HomeView(title: name, topic: name).id(name)
 					case .kind(let id): ShelfView(kind: Kind.of(id)).id(id)
 					case .finds(let type): FindsView(only: type)
@@ -125,6 +127,7 @@ struct MainToolbar: ViewModifier {
 	@ObservedObject private var store = Store.shared
 	func body(content: Content) -> some View {
 		content.toolbar {
+			ToolbarItem { ThemeButton() }
 			ToolbarItem { SyncStatus() }
 			ToolbarItem(placement: .primaryAction) {
 				if store.onFinds {
