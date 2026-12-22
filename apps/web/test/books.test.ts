@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { fromCatalogue, fromOpenLibrary, pickRecord, rank } from "../src/books.ts";
+import { fromCatalogue, fromOpenLibrary, pickRecord, rank } from "../server/books.ts";
 
 // Real entries from the two catalogues.
 it("reads a librarian's list with parts", () => {
@@ -72,7 +72,7 @@ it("uses the newest edition of the right book", () => {
 });
 
 it("cleans up a pasted contents page", async () => {
-	const { chapterLines } = await import("../web/chapters.ts");
+	const { chapterLines } = await import("../client/chapters.ts");
 	expect(
 		chapterLines(
 			"1. Scale From Zero to Millions of Users ..... 5\nChapter 2: Back-of-the-Envelope Estimation\t33\n\n• 3D rendering\n2001: a retrospective",

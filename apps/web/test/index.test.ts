@@ -1,9 +1,9 @@
 import { applyD1Migrations, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, expect, inject, it } from "vite-plus/test";
-import worker from "../src/index.ts";
-import { emptyOld } from "../src/trash.ts";
-import type { Bindings } from "../src/types.ts";
+import worker from "../server/index.ts";
+import { emptyOld } from "../server/trash.ts";
+import type { Bindings } from "../server/types.ts";
 
 beforeAll(() => applyD1Migrations(env.DB, inject("migrations")));
 

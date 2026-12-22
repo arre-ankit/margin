@@ -23,11 +23,16 @@ test("neither app goes back to an old name for something", () => {
 		"on the web\\b": "on the website",
 	};
 	const files = [
-		...["web", "src"].flatMap((d) => readdirSync(join(ROOT, d)).map((f) => join(d, f))),
-		...["mac/Sources/MarginCapture", "engine/Shared", "ios/Margin", "ios/Share"].flatMap((d) =>
+		...["apps/web/client", "apps/web/server"].flatMap((d) =>
 			readdirSync(join(ROOT, d)).map((f) => join(d, f)),
 		),
-		"shared/words.json",
+		...[
+			"apps/mac/Sources/MarginCapture",
+			"packages/engine/Shared",
+			"apps/ios/Margin",
+			"apps/ios/Share",
+		].flatMap((d) => readdirSync(join(ROOT, d)).map((f) => join(d, f))),
+		"packages/words/words.json",
 	].filter((f) => /\.(?:tsx?|swift|json)$/.test(f) && !f.endsWith("tsconfig.json"));
 	const problems = [];
 	for (const file of files) {

@@ -1,7 +1,7 @@
 import { bindings, defineConfig, triggers } from "cf/config";
-import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+import * as entrypoint from "./server/index.ts" with { type: "cf-worker" };
 
-// Filled in once by `cf d1 create interview-prep` (see README). Local data uses its own id.
+// Filled in once by `cf d1 create interview-prep` (see CONTRIBUTING.md). Local data uses its own id.
 const DATABASE_ID = "6bcfaee3-510e-416b-a5ab-4de1f878bea5";
 const LOCAL_DATABASE_ID = "00000000-0000-4000-8000-000000000001";
 

@@ -1,0 +1,40 @@
+{
+	"name": "@margin/web",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local && cf dev",
+		"dev:ai": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local && cf dev --mode ai",
+		"build": "cf build",
+		"check": "cf workers types && vp check",
+		"typecheck": "cf workers types && vp check --no-fmt --no-lint",
+		"test": "vp test run",
+		"postinstall": "node pdf-assets.mjs"
+	},
+	"dependencies": {
+		"@fontsource-variable/hanken-grotesk": "^5.3.1",
+		"@fontsource-variable/literata": "^5.3.1",
+		"@simplewebauthn/browser": "^14.2.0",
+		"@simplewebauthn/server": "^14.2.1",
+		"dompurify": "^3.5.2",
+		"hono": "^5.0.4",
+		"marked": "^18.4.2",
+		"pdfjs-dist": "^6.5.438",
+		"perfect-freehand": "^1.2.3",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1"
+	},
+	"devDependencies": {
+		"@cloudflare/oxlint-config": "0.3.0",
+		"@cloudflare/vite-plugin": "^2.0.0",
+		"@cloudflare/vitest-plugin": "^1.8.3",
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0",
+		"@vitejs/plugin-react": "^6.3.1",
+		"cf": "^1.2.0",
+		"typescript": "^7.0.2",
+		"vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
+		"vite-plus": "1.10.0",
+		"vitest": "5.1.2"
+	}
+}

@@ -1,10 +1,10 @@
-# The Xcode project is made from this file: cd ios && xcodegen
+# The Xcode project is made from this file: cd apps/ios && xcodegen
 name: Margin
 options:
   deploymentTarget: { iOS: "26.1" }
   groupSortPosition: top
 packages:
-  MarginCore: { path: ../engine }
+  MarginCore: { path: ../../packages/engine }
 settings:
   base:
     DEVELOPMENT_TEAM: GT562AZX2M
@@ -38,7 +38,7 @@ targets:
   Margin:
     templates: [Shared]
     type: application
-    sources: [Margin, ../engine/Shared]
+    sources: [Margin, ../../packages/engine/Shared]
     entitlements: { path: Margin/Margin.entitlements }
     dependencies:
       - target: Share
@@ -81,9 +81,9 @@ targets:
     sources:
       - Share
       - Margin/Incoming.swift
-      - ../engine/Shared/Profile.swift
-      - ../engine/Shared/Look.swift
-      - ../engine/Shared/Words.swift
+      - ../../packages/engine/Shared/Profile.swift
+      - ../../packages/engine/Shared/Look.swift
+      - ../../packages/engine/Shared/Words.swift
     entitlements: { path: Share/Share.entitlements }
     settings:
       base: { PRODUCT_BUNDLE_IDENTIFIER: $(MARGIN_ID).share }

@@ -8,16 +8,16 @@ dist/
 !.env.example
 *.log
 .DS_Store
-public/pdfjs/
-mac/.build/
-engine/.build/
-mac/build/
+apps/web/public/pdfjs/
+apps/mac/.build/
+apps/mac/build/
+packages/engine/.build/
 
 # Made by xcodegen
-ios/Margin.xcodeproj/
-ios/build/
-ios/*/Info.plist
-ios/*/*.entitlements
+apps/ios/Margin.xcodeproj/
+apps/ios/build/
+apps/ios/*/Info.plist
+apps/ios/*/*.entitlements
 
 # Your own study files. They live here but aren't part of the app.
 ddia/

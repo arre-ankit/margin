@@ -22,7 +22,7 @@ test("storage changes that only add are allowed", () => {
 	assert.equal(risky("INSERT INTO topics (name) VALUES ('DELETE FROM x');"), null);
 	for (const file of ["0001_init.sql", "0002_passkeys.sql", "0003_trash.sql"]) {
 		assert.equal(
-			risky(readFileSync(new URL(`../migrations/${file}`, import.meta.url), "utf8")),
+			risky(readFileSync(new URL(`../apps/web/migrations/${file}`, import.meta.url), "utf8")),
 			null,
 			file,
 		);

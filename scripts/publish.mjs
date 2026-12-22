@@ -5,12 +5,12 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { backup } from "./backup.mjs";
-import { cf, fail, isMain, ONLINE, plural, ROOT, sql } from "./margin.mjs";
+import { cf, fail, isMain, ONLINE, plural, ROOT, sql, WEB } from "./margin.mjs";
 
 const run = promisify(execFile);
 const SECRETS = ".env.production.local";
 const ADDRESS = /app\.margin\.capture (https:\/\/[\w.-]+)/.exec(
-	readFileSync(join(ROOT, "mac/build.sh"), "utf8"),
+	readFileSync(join(ROOT, "apps/mac/build.sh"), "utf8"),
 )[1];
 // Study material kept in this folder. It isn't part of the app, so it never holds up or joins a publish.
 const APP = ["--", ".", ":!ddia", ":!skills"];
@@ -44,7 +44,7 @@ export function risky(text) {
 
 async function pendingChanges() {
 	const applied = new Set((await sql(ONLINE, "SELECT name FROM d1_migrations")).map((r) => r.name));
-	return readdirSync(join(ROOT, "migrations"))
+	return readdirSync(join(WEB, "migrations"))
 		.filter((f) => f.endsWith(".sql") && !applied.has(f))
 		.sort();
 }
@@ -55,8 +55,8 @@ async function savedIds() {
 
 async function publish({ message, checkOnly }) {
 	step("1. Is everything ready?");
-	if (!existsSync(join(ROOT, SECRETS))) {
-		throw new Error(`${SECRETS} is missing, so the passcode can't be sent.`);
+	if (!existsSync(join(WEB, SECRETS))) {
+		throw new Error(`apps/web/${SECRETS} is missing, so the passcode can't be sent.`);
 	}
 	const signedIn = await cf(["auth", "whoami"]).catch(() => "");
 	if (!/"authenticated":\s*true/.test(signedIn)) {
@@ -70,10 +70,10 @@ async function publish({ message, checkOnly }) {
 	}
 	const pending = await pendingChanges();
 	for (const name of pending) {
-		const problem = risky(readFileSync(join(ROOT, "migrations", name), "utf8"));
+		const problem = risky(readFileSync(join(WEB, "migrations", name), "utf8"));
 		if (problem) {
 			throw new Error(
-				`migrations/${name} uses ${problem}, which could lose or change your notes. Storage changes may only add things.`,
+				`apps/web/migrations/${name} uses ${problem}, which could lose or change your notes. Storage changes may only add things.`,
 			);
 		}
 	}
@@ -87,8 +87,8 @@ async function publish({ message, checkOnly }) {
 	await Promise.all([
 		sh("npm", ["run", "check"]).then(() => done("Code checks")),
 		sh("npm", ["test"]).then(() => done("Website and server tests")),
-		sh("swift", ["test"], join(ROOT, "engine")).then(() => done("Shared engine tests")),
-		sh("swift", ["test"], join(ROOT, "mac")).then(() => done("Mac app tests")),
+		sh("swift", ["test"], join(ROOT, "packages/engine")).then(() => done("Shared engine tests")),
+		sh("swift", ["test"], join(ROOT, "apps/mac")).then(() => done("Mac app tests")),
 	]);
 	await cf(["deploy", "--dry-run"]);
 	done("It builds");
@@ -161,10 +161,10 @@ async function publish({ message, checkOnly }) {
 	]);
 
 	step("6. Update the Mac app");
-	await sh("./build.sh", ["prod"], join(ROOT, "mac"));
+	await sh("./build.sh", ["prod"], join(ROOT, "apps/mac"));
 	const installed = "/Applications/Margin.app";
 	if (existsSync(installed)) {
-		await sh("ditto", [join(ROOT, "mac/build/Margin.app"), `${installed}.new`]);
+		await sh("ditto", [join(ROOT, "apps/mac/build/Margin.app"), `${installed}.new`]);
 		await sh("rm", ["-rf", installed]);
 		await sh("mv", [`${installed}.new`, installed]);
 	}

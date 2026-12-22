@@ -8,19 +8,20 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
+export const WEB = join(ROOT, "apps/web");
 export const BACKUPS = process.env.MARGIN_BACKUPS ?? join(homedir(), "Margin Backups");
 export const BUCKET = "interview-prep-files";
 const CF = join(ROOT, "node_modules/.bin/cf");
 const run = promisify(execFile);
 
-const config = readFileSync(join(ROOT, "cloudflare.config.ts"), "utf8");
+const config = readFileSync(join(WEB, "cloudflare.config.ts"), "utf8");
 const constant = (name) => new RegExp(`const ${name} = "([^"]+)"`).exec(config)?.[1];
 export const ONLINE = { name: "online", id: constant("DATABASE_ID"), flags: [] };
 export const LOCAL = { name: "local", id: constant("LOCAL_DATABASE_ID"), flags: ["--local"] };
 
 export async function cf(args) {
 	try {
-		const { stdout } = await run(CF, args, { cwd: ROOT, maxBuffer: 512 * 1024 * 1024 });
+		const { stdout } = await run(CF, args, { cwd: WEB, maxBuffer: 512 * 1024 * 1024 });
 		return stdout;
 	} catch (error) {
 		throw new Error(
@@ -54,7 +55,7 @@ export async function download(where, id, to, size) {
 	const part = `${to}.part`;
 	const file = await open(part, "w");
 	const child = spawn(CF, ["r2", "objects", "get", id, "--bucket-name", BUCKET, ...where.flags], {
-		cwd: ROOT,
+		cwd: WEB,
 		stdio: ["ignore", file.fd, "pipe"],
 	});
 	let trouble = "";

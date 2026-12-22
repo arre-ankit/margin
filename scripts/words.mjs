@@ -1,17 +1,17 @@
-// The website reads shared/words.json directly. This writes the same words as Swift for the Mac and iPhone apps.
+// The website reads packages/words/words.json directly. This writes the same words as Swift for the Mac and iPhone apps.
 // npm run words
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isMain, ROOT } from "./margin.mjs";
 
-export const SWIFT = join(ROOT, "engine/Shared/Words.swift");
+export const SWIFT = join(ROOT, "packages/engine/Shared/Words.swift");
 const text = (s) => JSON.stringify(s);
 
 export function swift() {
 	const { kinds, stages, words } = JSON.parse(
-		readFileSync(join(ROOT, "shared/words.json"), "utf8"),
+		readFileSync(join(ROOT, "packages/words/words.json"), "utf8"),
 	);
-	return `// Made from shared/words.json by \`npm run words\`. Change the words there, not here.
+	return `// Made from packages/words/words.json by \`npm run words\`. Change the words there, not here.
 enum Words {
 	static let kinds: [String: (one: String, many: String, empty: String)] = [
 ${Object.entries(kinds)
@@ -30,5 +30,5 @@ ${Object.entries(words)
 
 if (isMain(import.meta.url)) {
 	writeFileSync(SWIFT, swift());
-	console.log("✓ The Mac app has the current words");
+	console.log("✓ The Mac and iPhone apps have the current words");
 }

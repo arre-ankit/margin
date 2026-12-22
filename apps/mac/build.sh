@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds two separate apps in mac/build:
+# Builds two separate apps in apps/mac/build:
 #   Margin.app        the real one, connected to the online library
 #   Margin Local.app  for development, connected to `npm run dev` on this Mac
 # Build just one with: ./build.sh prod   or   ./build.sh local
@@ -41,7 +41,7 @@ cat > "$app/Contents/Info.plist" <<P
 </dict></plist>
 P
 	codesign --force --options runtime -s "${id:--}" "$app"
-	echo "Built mac/$app"
+	echo "Built apps/mac/$app"
 }
 
 which="${1:-both}"

@@ -1,4 +1,4 @@
-// Made from shared/words.json by `npm run words`. Change the words there, not here.
+// Made from packages/words/words.json by `npm run words`. Change the words there, not here.
 enum Words {
 	static let kinds: [String: (one: String, many: String, empty: String)] = [
 		"note": ("Page", "Pages", "A page can be about anything: an idea, a course, an article, a company."),
