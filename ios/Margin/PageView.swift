@@ -1,0 +1,512 @@
+import MarginCore
+import PhotosUI
+import SwiftUI
+
+struct PageView: View {
+	let id: String
+	@State var focus: String?
+	@ObservedObject private var store = Store.shared
+	@Environment(\.dismiss) private var dismiss
+	@Environment(\.open) private var open
+	@State private var linked: [(entry: Entry, via: String?)] = []
+	@State private var related: [Entry] = []
+	@State private var linking = false
+	@State private var editing = false
+	@State private var deleting = false
+	@State private var chapter = ""
+	@State private var visit = UUID()
+
+	var body: some View {
+		if let e = store.entry(id) { content(e) } else { ContentUnavailableView("This page was deleted", systemImage: "doc.text.magnifyingglass") }
+	}
+
+	private func content(_ e: Entry) -> some View {
+		let notes = store.snippets(id)
+		return ScrollViewReader { scroll in
+			ScrollView {
+				VStack(alignment: .leading, spacing: 40) {
+					heading(e, count: notes.count)
+					if e.kind == "book" { chapters(e) }
+					if e.kind == "problem" {
+						ForEach(Words.stages, id: \.id) { s in
+							let mine = notes.filter { ($0.meta.stage ?? "notes") == s.id }.reversed()
+							VStack(alignment: .leading, spacing: 18) {
+								Text(s.label).font(.headline)
+								if mine.isEmpty { Text(s.hint).foregroundStyle(.secondary) }
+								ForEach(mine) { Leaf(e: $0, focused: focus == $0.id) }
+							}
+						}
+					} else {
+						ForEach(inOrder(notes, e.kind)) { Leaf(e: $0, focused: focus == $0.id) }
+					}
+					if e.kind == "chapter", let book = store.entry(e.parent_id) { turn(e, in: book) }
+					connections(e)
+				}
+				.frame(maxWidth: 680, alignment: .leading).frame(maxWidth: .infinity)
+				.padding(.horizontal, 22).padding(.vertical, 12)
+			}
+			.scrollDismissesKeyboard(.interactively)
+			.task(id: focus) {
+				guard let focus else { return }
+				try? await Task.sleep(for: .milliseconds(250))
+				withAnimation { scroll.scrollTo(focus, anchor: .center) }
+			}
+		}
+		.background(Look.ground)
+		.safeAreaInset(edge: .bottom) { Composer(parent: e) { focus = $0 } }
+		.toolbar(.hidden, for: .tabBar)
+		.onAppear { Reading.shared.set(visit, true) }
+		.onDisappear { Reading.shared.set(visit, false) }
+		.navigationBarTitleDisplayMode(.inline)
+		.toolbar {
+			ToolbarItem(placement: .topBarTrailing) {
+				Menu("More", systemImage: "ellipsis") {
+					Button("\(Words.edit)…", systemImage: "pencil") { editing = true }.disabled(e.pending)
+					Button(Words.linkSomething, systemImage: "link") { linking = true }.disabled(e.pending)
+					Button("Open on the website", systemImage: "safari") { Device.open(store.webURL(id)) }
+					Divider()
+					Button("\(Words.delete)…", systemImage: "trash", role: .destructive) { deleting = true }
+				}
+			}
+		}
+		.sheet(isPresented: $editing) { EditPageSheet(e: e) }
+		.sheet(isPresented: $linking) {
+			PagePicker(title: Words.linkTo, canCreate: false, hiding: id) { other in
+				Task {
+					await store.link(id, other.id)
+					await connect()
+				}
+			}
+		}
+		.confirmationDialog("Delete “\(e.name)” and everything in it?", isPresented: $deleting, titleVisibility: .visible) {
+			Button(Words.moveToTrash, role: .destructive) {
+				Task {
+					await store.delete(e)
+					if store.entry(id) == nil { dismiss() }
+				}
+			}
+		} message: {
+			Text("It also leaves the website. You can restore it from the trash for 30 days.")
+		}
+		.refreshable {
+			await store.sync()
+			await connect()
+		}
+		.task(id: e.pending) { if !e.pending { await connect() } }
+	}
+
+	private func inOrder(_ notes: [Entry], _ kind: String) -> [Entry] {
+		func place(_ n: Entry) -> Double { kind == "video" ? n.meta.t ?? 0 : n.meta.anchor.map { Double($0.page) } ?? .infinity }
+		return notes.sorted { (place($0), $0.created_at) < (place($1), $1.created_at) }
+	}
+
+	private func heading(_ e: Entry, count: Int) -> some View {
+		let live = store.page?.id == id
+		return VStack(alignment: .leading, spacing: 12) {
+			if let parent = store.entry(e.parent_id) {
+				Button(parent.name) { open(parent) }.font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+			} else {
+				Text([Kind.of(e.kind).one, e.topic].compactMap { $0 }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
+			}
+			HStack(alignment: .top, spacing: 18) {
+				Text(e.name).font(Look.book(32)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+				if e.kind == "book" {
+					Spacer(minLength: 0)
+					Cover(e: e).frame(width: 78)
+				}
+			}
+			if let author = e.meta.author, !author.isEmpty { Text(author).foregroundStyle(.secondary) }
+			HStack(spacing: 16) {
+				Button {
+					live ? store.stopCapturing() : store.capture(to: e)
+					UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+				} label: {
+					Label(live ? "Capturing here" : "Capture here", systemImage: live ? "record.circle.fill" : "record.circle")
+						.contentTransition(.symbolEffect(.replace))
+				}
+				.buttonStyle(MarkerButton())
+				if let url = e.meta.url.flatMap(Paste.link) { Link(Words.openOriginal, destination: url) }
+				if e.file("pdf") != nil || store.entry(e.parent_id)?.file("pdf") != nil { Link(Words.openPdf, destination: store.webURL(id)) }
+			}
+			.font(.subheadline).padding(.top, 4)
+		}
+	}
+
+	private func chapters(_ e: Entry) -> some View {
+		VStack(alignment: .leading, spacing: 0) {
+			Text(Kind.chapter.many).font(.headline).padding(.bottom, 8)
+			ForEach(Array(store.chapters(id).enumerated()), id: \.element.id) { i, c in
+				Button { open(c) } label: {
+					HStack(alignment: .firstTextBaseline, spacing: 14) {
+						Text("\(i + 1)").font(.footnote).monospacedDigit().foregroundStyle(.secondary).frame(width: 20, alignment: .trailing)
+						Text(c.name).font(Look.book(18, .regular)).multilineTextAlignment(.leading)
+						Spacer(minLength: 8)
+						if store.page?.id == c.id { Image(systemName: "record.circle").foregroundStyle(.secondary).accessibilityLabel("Capturing here") }
+						let n = store.noteCount(c.id)
+						if n > 0 { Text("\(n)").font(.footnote).foregroundStyle(.secondary).accessibilityLabel("\(n) notes") }
+						Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+					}
+					.padding(.vertical, 14).contentShape(Rectangle())
+				}
+				.buttonStyle(.plain)
+				.contextMenu { Button("Capture here", systemImage: "record.circle") { store.capture(to: c) } }
+				Divider()
+			}
+			TextField(Words.addChapter, text: $chapter).padding(.vertical, 14).submitLabel(.done)
+				.onSubmit {
+					let title = chapter.trimmingCharacters(in: .whitespaces)
+					guard !title.isEmpty else { return }
+					chapter = ""
+					Task { await store.make(.chapter, title: title, parent: e) }
+				}
+		}
+	}
+
+	private func turn(_ e: Entry, in book: Entry) -> some View {
+		let all = store.chapters(book.id)
+		let at = all.firstIndex { $0.id == e.id } ?? 0
+		return VStack(alignment: .leading, spacing: 14) {
+			Divider()
+			if at + 1 < all.count {
+				Button { open(all[at + 1]) } label: {
+					VStack(alignment: .leading, spacing: 3) {
+						Text("Next, \(at + 2) of \(all.count)").font(.footnote).foregroundStyle(.secondary)
+						Text(all[at + 1].name).font(Look.book(19, .regular)).multilineTextAlignment(.leading)
+					}
+					.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+				}
+				.buttonStyle(.plain)
+			}
+		}
+	}
+
+	@ViewBuilder private func connections(_ e: Entry) -> some View {
+		if !linked.isEmpty || !related.isEmpty {
+			VStack(alignment: .leading, spacing: 0) {
+				if !linked.isEmpty {
+					Text(Words.linked).font(.headline).padding(.bottom, 6)
+					ForEach(linked, id: \.entry.id) { row in line(row.entry, Words.unlink) { await store.unlink(row.via ?? id, row.entry.id) } }
+				}
+				if !related.isEmpty {
+					Text(Words.related).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, linked.isEmpty ? 0 : 24)
+						.padding(.bottom, 6)
+					ForEach(related) { r in line(r, Words.link) { await store.link(id, r.id) } }
+				}
+			}
+		}
+	}
+	private func line(_ e: Entry, _ verb: String, _ job: @escaping () async -> Void) -> some View {
+		VStack(spacing: 0) {
+			HStack {
+				Button { open(e) } label: { Row(e: e) }.buttonStyle(.plain)
+				Button(verb) {
+					Task {
+						await job()
+						await connect()
+					}
+				}
+				.buttonStyle(.borderless).font(.subheadline)
+			}
+			.padding(.vertical, 12)
+			Divider()
+		}
+	}
+	private func connect() async {
+		guard let all = try? await store.api.connections(id) else { return }
+		linked = all.linked.compactMap { l in store.entry(l.id).map { ($0, l.via) } }
+		related = all.related
+	}
+}
+
+/// One note on a page: where it's from, what was kept, and your own words under it in pen blue.
+struct Leaf: View {
+	let e: Entry
+	let focused: Bool
+	@ObservedObject private var store = Store.shared
+	@State private var showing = false
+	private var type: String { e.meta.type ?? "text" }
+	var body: some View {
+		VStack(alignment: .leading, spacing: 10) {
+			if e.meta.anchor != nil || e.meta.t != nil || e.pending {
+				HStack(spacing: 6) {
+					if let page = e.meta.anchor?.page {
+						Link("p. \(page)", destination: URL(string: "?note=\(e.id)", relativeTo: store.webURL(e.parent_id))!.absoluteURL)
+							.accessibilityHint("Opens the PDF on the website")
+					}
+					if let t = e.meta.t { Text(clock(t)) }
+					if e.pending { PendingMark() }
+				}
+				.font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(.secondary)
+			}
+			if type == "quote", let shape = e.shape {
+				RichText(shape, size: 18, serif: true)
+			} else if type == "quote" {
+				let key = e.meta.key == true
+				Text(e.extra).font(Look.book(key ? 26 : 20, key ? .medium : .regular)).lineSpacing(key ? 4 : 7).textSelection(.enabled)
+					.fixedSize(horizontal: false, vertical: true)
+			} else if type == "text" {
+				RichText(e.body, size: 17)
+			} else {
+				NoteBody(e: e, large: true, showing: $showing)
+			}
+			if type != "text" && type != "code" && !e.body.isEmpty { RichText(e.body, size: 16).foregroundStyle(Look.pen) }
+			SourceLabel(e: e)
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.padding(12)
+		.background(focused ? Look.card : .clear, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+		.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
+		.contentShape(Rectangle())
+		.modifier(NoteMenu(e: e, showing: $showing))
+		.padding(-12)
+		.id(e.id)
+	}
+}
+
+/// Touch and hold a note for everything you can do with it.
+struct NoteMenu: ViewModifier {
+	let e: Entry
+	@Binding var showing: Bool
+	@ObservedObject private var store = Store.shared
+	@State private var editing = false
+	@State private var linking = false
+	@State private var deleting = false
+	private var beside: Bool { e.meta.type != "text" && e.meta.type != "code" }
+	func body(content: Content) -> some View {
+		content
+			.contextMenu {
+				if e.meta.type == "quote" && e.shape == nil {
+					Button(Words.keyIdea, systemImage: e.meta.key == true ? "star.slash" : "star") {
+						Task { await store.edit(e, ["meta": ["key": e.meta.key != true]]) }
+					}
+					.disabled(e.pending)
+				}
+				Button(beside && e.body.isEmpty ? Words.ownWords : Words.edit, systemImage: "pencil") { editing = true }.disabled(e.pending)
+				Button("\(Words.link)…", systemImage: "link") { linking = true }.disabled(e.pending)
+				let words = [e.extra, e.body].filter { !$0.isEmpty }.joined(separator: "\n\n")
+				if !words.isEmpty {
+					Button("Copy text", systemImage: "doc.on.doc") { Device.copy(words) }
+					ShareLink(item: words)
+				}
+				Divider()
+				Button("\(Words.delete)…", systemImage: "trash", role: .destructive) { deleting = true }
+			}
+			.accessibilityAction(named: Words.edit) { editing = true }
+			.sheet(isPresented: $editing) { EditNoteSheet(e: e) }
+			.sheet(isPresented: $linking) {
+				PagePicker(title: Words.linkTo, canCreate: false, hiding: e.parent_id) { other in Task { await store.link(e.id, other.id) } }
+			}
+			.confirmationDialog("Delete this note?", isPresented: $deleting, titleVisibility: .visible) {
+				Button(Words.moveToTrash, role: .destructive) { Task { await store.delete(e) } }
+			} message: {
+				Text("It also leaves the website. You can restore it from the trash for 30 days.")
+			}
+			.fullScreenCover(isPresented: $showing) { FullScreen(e: e) }
+	}
+}
+
+struct FullScreen: View {
+	let e: Entry
+	@Environment(\.dismiss) private var dismiss
+	@State private var zoom: CGFloat = 1
+	@State private var start: CGFloat = 1
+	var body: some View {
+		NavigationStack {
+			Group {
+				if let html = e.meta.html {
+					ArtifactView(html: html).ignoresSafeArea(edges: .bottom)
+				} else {
+					GeometryReader { room in
+						ScrollView([.horizontal, .vertical]) {
+							Picture(e: e).frame(width: room.size.width * zoom).frame(minWidth: room.size.width, minHeight: room.size.height)
+						}
+						.gesture(
+							MagnifyGesture().onChanged { zoom = min(6, max(1, start * $0.magnification)) }.onEnded { _ in start = zoom }
+						)
+						.onTapGesture(count: 2) {
+							withAnimation { zoom = zoom > 1 ? 1 : 2.5 }
+							start = zoom
+						}
+					}
+				}
+			}
+			.background(Look.ground)
+			.navigationTitle(e.name).navigationBarTitleDisplayMode(.inline)
+			.toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+		}
+	}
+}
+
+struct EditNoteSheet: View {
+	let e: Entry
+	@Environment(\.dismiss) private var dismiss
+	@State private var text = ""
+	@FocusState private var typing: Bool
+	var body: some View {
+		NavigationStack {
+			VStack(alignment: .leading, spacing: 16) {
+				if e.meta.type == "quote" { Text(e.shape == nil ? e.extra : e.name).font(Look.book(16, .regular)).foregroundStyle(.secondary).lineLimit(4) }
+				TextEditor(text: $text).focused($typing).scrollContentBackground(.hidden)
+					.font(e.meta.type == "code" ? .system(.callout, design: .monospaced) : .body)
+					.autocorrectionDisabled(e.meta.type == "code")
+			}
+			.padding(20).background(Look.ground)
+			.navigationTitle(e.meta.type == "text" || e.meta.type == "code" ? Words.edit : Words.ownWords).navigationBarTitleDisplayMode(.inline)
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+				ToolbarItem(placement: .confirmationAction) {
+					Button(Words.save, systemImage: "checkmark") {
+						Task { await Store.shared.edit(e, ["body": text]) }
+						dismiss()
+					}
+				}
+			}
+		}
+		.presentationDetents([.medium, .large])
+		.onAppear {
+			text = e.body
+			typing = true
+		}
+	}
+}
+
+struct EditPageSheet: View {
+	let e: Entry
+	@Environment(\.dismiss) private var dismiss
+	@State private var name = ""
+	@State private var topic = ""
+	private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+	var body: some View {
+		NavigationStack {
+			Form {
+				Section(Words.name) { TextField(Words.name, text: $name, axis: .vertical) }
+				// Chapters always share their book's topic.
+				if e.parent_id == nil { TopicSection(topic: $topic) }
+			}
+			.navigationTitle("\(Words.edit) \(Kind.of(e.kind).one.lowercased())").navigationBarTitleDisplayMode(.inline)
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+				ToolbarItem(placement: .confirmationAction) {
+					Button(Words.save, systemImage: "checkmark") {
+						var fields: [String: Any] = ["title": clean]
+						if e.parent_id == nil { fields["topic"] = topic }
+						Task { await Store.shared.edit(e, fields) }
+						dismiss()
+					}
+					.disabled(clean.isEmpty)
+				}
+			}
+		}
+		.presentationDetents([.medium, .large])
+		.onAppear {
+			name = e.title
+			topic = e.topic ?? ""
+		}
+	}
+}
+
+struct TopicSection: View {
+	@Binding var topic: String
+	@ObservedObject private var store = Store.shared
+	var body: some View {
+		Section(Words.topic) {
+			HStack {
+				TextField("Optional", text: $topic)
+				Menu("Topics", systemImage: "chevron.up.chevron.down") { ForEach(store.topics, id: \.self) { t in Button(t) { topic = t } } }.labelStyle(.iconOnly)
+			}
+		}
+	}
+}
+
+/// Writes to the page you're on. Stays in reach at the bottom, like a message.
+struct Composer: View {
+	let parent: Entry
+	let onAdded: (String) -> Void
+	@ObservedObject private var store = Store.shared
+	@State private var text = ""
+	@State private var code = false
+	@State private var stage = "first"
+	@State private var choosing = false
+	@State private var photos: [PhotosPickerItem] = []
+	@State private var camera = false
+	@FocusState private var typing: Bool
+	private var page: Page { Page(id: parent.id, title: parent.name) }
+	private var isProblem: Bool { parent.kind == "problem" }
+	private var where_: String? { isProblem ? stage : nil }
+	private var words: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 8) {
+			if isProblem && typing {
+				Picker("Section", selection: $stage) { ForEach(Words.stages, id: \.id) { Text($0.label).tag($0.id) } }.pickerStyle(.segmented)
+			}
+			HStack(alignment: .bottom, spacing: 10) {
+				Menu {
+					Button("Take a picture", systemImage: "camera") { camera = true }
+					Button(Words.picture, systemImage: "photo") { choosing = true }
+					Toggle(Words.code, systemImage: "chevron.left.forwardslash.chevron.right", isOn: $code)
+				} label: {
+					Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 46, height: 46)
+				}
+				.glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("Add something else")
+				HStack(alignment: .bottom, spacing: 6) {
+					TextField(code ? Words.code : Words.writeNote, text: $text, axis: .vertical).lineLimit(1...8).focused($typing)
+						.font(code ? .system(.callout, design: .monospaced) : .body)
+						.autocorrectionDisabled(code).textInputAutocapitalization(code ? .never : .sentences)
+						.padding(.vertical, 12)
+					if words.isEmpty {
+						// Unlike pasting into the field, this keeps tables, lists and pictures.
+						PasteButton(supportedContentTypes: Incoming.types) { providers in Task { await paste(providers) } }
+							.labelStyle(.iconOnly).buttonBorderShape(.circle).tint(Color(uiColor: .tertiarySystemFill)).padding(.bottom, 5)
+					} else {
+						Button(Words.save, systemImage: "arrow.up", action: save).labelStyle(.iconOnly).font(.headline)
+							.foregroundStyle(Look.onMarker).frame(width: 34, height: 34).background(Look.marker, in: Circle()).padding(.bottom, 6)
+					}
+				}
+				.padding(.leading, 18).padding(.trailing, 7)
+				.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 23))
+			}
+		}
+		.padding(.horizontal, 16).padding(.bottom, 8)
+		.animation(.snappy, value: words.isEmpty).animation(.snappy, value: typing)
+		.photosPicker(isPresented: $choosing, selection: $photos, maxSelectionCount: 10, matching: .images)
+		.onChange(of: photos) { _, picked in
+			photos = []
+			Task {
+				for item in picked { if let data = try? await item.loadTransferable(type: Data.self).flatMap(Incoming.small) { await add(picture: data) } }
+			}
+		}
+		.fullScreenCover(isPresented: $camera) { Camera { data in Task { await add(picture: data) } }.ignoresSafeArea() }
+		.onAppear { text = store.drafts[parent.id] ?? "" }
+		.onChange(of: text) { store.drafts[parent.id] = text.isEmpty ? nil : text }
+		.onChange(of: stage) { code = Words.stages.first { $0.id == stage }?.code ?? false }
+	}
+	private func add(picture: Data) async {
+		let capture = Capture(kind: .image, text: "", page: page, stage: where_)
+		await store.save(capture, image: picture)
+		onAdded(capture.id)
+	}
+	private func paste(_ providers: [NSItemProvider]) async {
+		for (capture, picture) in Incoming.captures(await Incoming.read(providers), page: page) {
+			var capture = capture
+			capture.stage = where_
+			await store.save(capture, image: picture)
+			onAdded(capture.id)
+		}
+	}
+	private func save() {
+		let capture: Capture
+		if code {
+			capture = Capture(kind: .code, text: text.trimmingCharacters(in: .newlines), page: page, stage: where_)
+		} else if let link = Paste.link(words) {
+			capture = Capture(kind: .link, text: link.host() ?? words, page: page, stage: where_, url: link.absoluteString)
+		} else {
+			capture = Capture(kind: .text, text: words, page: page, stage: where_)
+		}
+		text = ""
+		Task {
+			await store.save(capture)
+			onAdded(capture.id)
+		}
+	}
+}

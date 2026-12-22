@@ -11,3 +11,9 @@ dist/
 public/pdfjs/
 mac/.build/
 mac/build/
+
+# Made by xcodegen
+ios/Margin.xcodeproj/
+ios/build/
+ios/*/Info.plist
+ios/*/*.entitlements

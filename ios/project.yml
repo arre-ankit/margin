@@ -1,0 +1,75 @@
+# The Xcode project is made from this file: cd ios && xcodegen
+name: Margin
+options:
+  deploymentTarget: { iOS: "26.1" }
+  groupSortPosition: top
+packages:
+  MarginCore: { path: ../mac }
+settings:
+  base:
+    DEVELOPMENT_TEAM: GT562AZX2M
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+  configs:
+    # Like the Mac apps: Debug is Margin Local for trying things, Release is the real one.
+    Debug:
+      MARGIN_ID: app.margin.ios.local
+      MARGIN_NAME: Margin Local
+      MARGIN_LOCAL: "YES"
+      MARGIN_SERVER: "http:/$()/localhost:5173"
+    Release:
+      MARGIN_ID: app.margin.ios
+      MARGIN_NAME: Margin
+      MARGIN_LOCAL: "NO"
+      MARGIN_SERVER: "https:/$()/notes.ankitkr.com"
+targetTemplates:
+  Shared:
+    platform: iOS
+    dependencies:
+      - package: MarginCore
+    entitlements:
+      properties:
+        com.apple.security.application-groups: [group.$(MARGIN_ID)]
+        keychain-access-groups: [$(AppIdentifierPrefix)$(MARGIN_ID)]
+targets:
+  Margin:
+    templates: [Shared]
+    type: application
+    sources: [Margin, ../mac/Sources/Shared]
+    entitlements: { path: Margin/Margin.entitlements }
+    settings:
+      base: { PRODUCT_BUNDLE_IDENTIFIER: $(MARGIN_ID) }
+      configs:
+        Debug: { ASSETCATALOG_COMPILER_APPICON_NAME: AppIconLocal }
+        Release: { ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon }
+    info:
+      path: Margin/Info.plist
+      properties: &info
+        CFBundleName: $(MARGIN_NAME)
+        CFBundleDisplayName: $(MARGIN_NAME)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        MarginLocal: $(MARGIN_LOCAL)
+        MarginServer: $(MARGIN_SERVER)
+        MarginGroup: group.$(MARGIN_ID)
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        UILaunchScreen: { UIColorName: "" }
+        ITSAppUsesNonExemptEncryption: false
+        NSFaceIDUsageDescription: Opens your notes.
+        NSCameraUsageDescription: Takes a picture of a page or diagram for your notes.
+        UISupportedInterfaceOrientations:
+          [
+            UIInterfaceOrientationPortrait,
+            UIInterfaceOrientationLandscapeLeft,
+            UIInterfaceOrientationLandscapeRight,
+          ]
+        UISupportedInterfaceOrientations~ipad:
+          [
+            UIInterfaceOrientationPortrait,
+            UIInterfaceOrientationPortraitUpsideDown,
+            UIInterfaceOrientationLandscapeLeft,
+            UIInterfaceOrientationLandscapeRight,
+          ]
