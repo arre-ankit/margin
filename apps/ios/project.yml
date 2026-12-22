@@ -16,12 +16,12 @@ settings:
   configs:
     # Like the Mac apps: Debug is Margin Local for trying things, Release is the real one.
     Debug:
-      MARGIN_ID: app.margin.ios.local
+      MARGIN_ID: com.ankitkr.margin.local
       MARGIN_NAME: Margin Local
       MARGIN_LOCAL: "YES"
       MARGIN_SERVER: "http:/$()/localhost:5173"
     Release:
-      MARGIN_ID: app.margin.ios
+      MARGIN_ID: com.ankitkr.margin
       MARGIN_NAME: Margin
       MARGIN_LOCAL: "NO"
       MARGIN_SERVER: "https:/$()/notes.ankitkr.com"

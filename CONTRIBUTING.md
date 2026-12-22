@@ -175,8 +175,14 @@ They're made in `apps/mac/build`. Drag Margin to Applications before turning on 
 
 ```bash
 apps/ios/build.sh          # Margin Local, for the simulator
-apps/ios/build.sh Release  # Margin
+apps/ios/build.sh Release  # Margin, for the simulator
+apps/ios/install.sh        # Margin, on your iPhone
 ```
+
+**On your iPhone:** connect it by cable, unlock it, and run `install.sh`. It installs over the version that's there, so notes, settings and anything not synced yet stay. Don't delete the app to update it: that loses notes that haven't synced.
+
+- The first time, turn on Developer Mode in Settings, Privacy & Security, then trust your Apple account in Settings, General, VPN & Device Management.
+- With a free Apple account the app stops opening after 7 days. Run `install.sh` again and it carries on. A paid one lasts up to a year.
 
 It needs iOS 26.1 or later. Margin Local only works in the simulator for now, because it looks for the local server on the same device.
 
