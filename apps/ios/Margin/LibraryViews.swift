@@ -74,7 +74,7 @@ struct NoteCard: View {
 				RichText(e.body, size: 15).foregroundStyle(e.meta.type == "text" ? Color.primary : Look.pen)
 			}
 			HStack(spacing: 6) {
-				Text([e.meta.anchor.map { "p. \($0.page)" }, store.origin(e).isEmpty ? e.topic : store.origin(e)].compactMap { $0 }.joined(separator: " · "))
+				Text([e.meta.anchor.map { "p. \($0.page)" }, e.meta.t.map(clock), store.origin(e).isEmpty ? e.topic : store.origin(e)].compactMap { $0 }.joined(separator: " · "))
 					.lineLimit(1)
 				if e.pending { PendingMark() }
 			}
@@ -116,11 +116,6 @@ struct PageCard: View {
 	let e: Entry
 	@ObservedObject private var store = Store.shared
 	@Environment(\.open) private var open
-	private var detail: String {
-		let n = store.noteCount(e.id)
-		return [e.meta.author ?? Kind.of(e.kind).one, e.topic, n > 0 ? (n == 1 ? "1 note" : "\(n) notes") : nil].compactMap { $0 }
-			.joined(separator: " · ")
-	}
 	var body: some View {
 		Button { open(e) } label: {
 			HStack(spacing: 16) {
@@ -133,7 +128,7 @@ struct PageCard: View {
 					Text(e.name).font(Look.book(19)).multilineTextAlignment(.leading)
 					HStack(spacing: 6) {
 						if store.page?.id == e.id { Image(systemName: "record.circle").accessibilityLabel("Capturing here") }
-						Text(detail).lineLimit(2).multilineTextAlignment(.leading)
+						Text(e.detail).lineLimit(2).multilineTextAlignment(.leading)
 						if e.pending { PendingMark() }
 					}
 					.font(.footnote).foregroundStyle(.secondary)
@@ -179,12 +174,14 @@ struct ShelfView: View {
 	@ObservedObject private var store = Store.shared
 	@Environment(\.open) private var open
 	@State private var creating = false
+	@State private var only = ""
 	var body: some View {
 		let all = store.pages(kind.id)
-		let groups = Dictionary(grouping: all) { $0.topic ?? Words.noTopic }
+		let groups = Dictionary(grouping: all.filter { only.isEmpty || $0.watch == only }) { $0.topic ?? Words.noTopic }
 		let names = groups.keys.sorted { ($0 == Words.noTopic ? 1 : 0, $0) < ($1 == Words.noTopic ? 1 : 0, $1) }
 		ScrollView {
 			VStack(alignment: .leading, spacing: 28) {
+				if kind == .video && !all.isEmpty { WatchFilter(only: $only) }
 				ForEach(names, id: \.self) { topic in
 					VStack(alignment: .leading, spacing: 12) {
 						Text(topic).font(.headline).padding(.horizontal, 4)

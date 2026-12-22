@@ -71,12 +71,14 @@ struct HomeView: View {
 struct ShelfView: View {
 	let kind: Kind
 	@ObservedObject private var store = Store.shared
+	@State private var only = ""
 	var body: some View {
 		let all = store.pages(kind.id)
-		let groups = Dictionary(grouping: all) { $0.topic ?? Words.noTopic }
+		let groups = Dictionary(grouping: all.filter { only.isEmpty || $0.watch == only }) { $0.topic ?? Words.noTopic }
 		ScrollView {
 			VStack(alignment: .leading, spacing: 28) {
 				Text(kind.many).font(Look.book(32))
+				if kind == .video && !all.isEmpty { WatchFilter(only: $only).fixedSize() }
 				ForEach(groups.keys.sorted { ($0 == Words.noTopic ? 1 : 0, $0) < ($1 == Words.noTopic ? 1 : 0, $1) }, id: \.self) { topic in
 					VStack(alignment: .leading, spacing: 10) {
 						Text(topic).font(.headline)
@@ -141,7 +143,7 @@ struct EntryTile: View {
 					Text(e.name).font(Look.book(16)).multilineTextAlignment(.leading)
 					HStack(spacing: 5) {
 						if store.page?.id == e.id { Image(systemName: "record.circle").foregroundStyle(.primary).accessibilityLabel("Capturing here") }
-						Text(detail).lineLimit(1)
+						Text(e.detail).lineLimit(2).multilineTextAlignment(.leading)
 						if e.pending { PendingMark() }
 					}
 					.font(.system(size: 12)).foregroundStyle(.secondary)
@@ -158,11 +160,6 @@ struct EntryTile: View {
 			Button("Open on the website") { NSWorkspace.shared.open(store.webURL(e.id)) }
 		}
 	}
-	private var detail: String {
-		let n = store.noteCount(e.id)
-		return [e.meta.author ?? Kind.of(e.kind).one, e.topic, n > 0 ? (n == 1 ? "1 note" : "\(n) notes") : nil]
-			.compactMap { $0 }.joined(separator: " · ")
-	}
 }
 
 struct Composer: View {
@@ -171,6 +168,8 @@ struct Composer: View {
 	var prompt = Words.writeNote
 	var stage: String?
 	var startsAsCode = false
+	/// The video this page is about, so notes keep the time.
+	var playback: Playback?
 	@ObservedObject private var store = Store.shared
 	@State private var text = ""
 	private var draft: String { "\(parent?.id ?? "-")/\(topic ?? "-")/\(stage ?? "-")" }
@@ -206,10 +205,10 @@ struct Composer: View {
 		.onChange(of: text) { store.drafts[draft] = text.isEmpty ? nil : text }
 		.fileImporter(isPresented: $choosing, allowedContentTypes: [.png, .jpeg, .heic, .tiff]) { result in
 			guard let url = try? result.get() else { return }
-			Composer.add(picture: url, to: page, stage: stage)
+			Composer.add(picture: url, to: page, stage: stage, t: playback?.stamp)
 		}
 	}
-	static func add(picture url: URL, to page: Page?, stage: String? = nil) {
+	static func add(picture url: URL, to page: Page?, stage: String? = nil, t: Double? = nil) {
 		let open = url.startAccessingSecurityScopedResource()
 		defer { if open { url.stopAccessingSecurityScopedResource() } }
 		guard let data = try? Data(contentsOf: url),
@@ -218,17 +217,23 @@ struct Composer: View {
 			Store.shared.problem = "That file isn't a picture Margin can read."
 			return
 		}
-		Task { await Store.shared.save(Capture(kind: .image, text: "", page: page, stage: stage), image: png) }
+		var capture = Capture(kind: .image, text: "", page: page, stage: stage)
+		capture.t = t
+		Task { [capture] in await Store.shared.save(capture, image: png) }
 	}
 	private func shoot() {
+		let t = playback?.stamp
 		Task {
 			guard let (png, source) = await Actions.picture() else { return }
-			await store.save(Capture(kind: .image, text: "", page: page, source: source, stage: stage), image: png)
+			var capture = Capture(kind: .image, text: "", page: page, source: source, stage: stage)
+			capture.t = t
+			await store.save(capture, image: png)
 		}
 	}
 	private func save() {
 		let words = words
 		let raw = text
+		let t = playback?.stamp
 		text = ""
 		Task {
 			if !isCode, let link = Paste.link(words) {
@@ -238,13 +243,15 @@ struct Composer: View {
 				} else if parent == nil, let name = Paste.leetcode(url) {
 					store.open(await store.make(.problem, title: name, topic: topic ?? "DSA", url: url))
 				} else {
-					await store.save(Capture(kind: .link, text: link.host() ?? url, page: page, stage: stage, url: url))
+					var capture = Capture(kind: .link, text: link.host() ?? url, page: page, stage: stage, url: url)
+					capture.t = t
+					await store.save(capture)
 				}
 			} else {
-				await store.save(
-					Capture(
-						kind: isCode ? .code : .text, text: isCode ? raw.trimmingCharacters(in: .newlines) : words, page: page,
-						stage: stage))
+				var capture = Capture(
+					kind: isCode ? .code : .text, text: isCode ? raw.trimmingCharacters(in: .newlines) : words, page: page, stage: stage)
+				capture.t = t
+				await store.save(capture)
 			}
 		}
 	}

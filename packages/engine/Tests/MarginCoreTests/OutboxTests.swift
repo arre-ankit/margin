@@ -187,6 +187,34 @@ final class OutboxTests: XCTestCase {
 		XCTAssertNil(Paste.link("see https://example.com"))
 	}
 
+	func testWhereASharedVideoStarts() {
+		XCTAssertEqual(Paste.start("https://youtu.be/aircAruvnKk?si=abc123&t=95"), 95)
+		XCTAssertEqual(Paste.start("https://www.youtube.com/watch?v=aircAruvnKk&t=1h2m3s"), 3723)
+		XCTAssertNil(Paste.start("https://youtu.be/aircAruvnKk?si=t12345678"))
+	}
+
+	func testNotesSitUnderTheirChapter() {
+		func note(_ id: String, _ t: Double?) -> Entry {
+			var meta = Meta()
+			meta.t = t
+			return Entry(id: id, kind: "snippet", meta: meta)
+		}
+		let marks = [VideoMark(t: 0, title: "Intro"), VideoMark(t: 60, title: "Middle"), VideoMark(t: 120, title: "End")]
+		let parts = Videos.outline([note("why", nil), note("a", 59), note("b", 60), note("c", 900)], marks)
+		XCTAssertEqual(parts.map { $0.notes.map(\.id) }, [["why"], ["a"], ["b"], ["c"]])
+		XCTAssertEqual(Videos.outline([note("a", 5)], []).map { $0.notes.count }, [1])
+	}
+
+	func testATopicIsSuggestedForAVideo() {
+		var meta = Meta()
+		meta.author = "3Blue1Brown"
+		let before = Entry(id: "v", kind: "video", topic: "Maths", meta: meta)
+		let topics = ["DSA", "Machine learning"]
+		XCTAssertEqual(Videos.topic(title: "Anything", author: "3Blue1Brown", in: [before], topics: topics), "Maths")
+		XCTAssertEqual(Videos.topic(title: "Intro to machine learning", author: "X", in: [before], topics: topics), "Machine learning")
+		XCTAssertNil(Videos.topic(title: "Cooking rice", author: "", in: [before], topics: topics))
+	}
+
 	func testCleaning() {
 		XCTAssertEqual(
 			Clean.quote("a scal-\nable system\ncopes with load\n\nNext point", fromPDF: true),

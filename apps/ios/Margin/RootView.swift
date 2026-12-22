@@ -149,6 +149,11 @@ struct CaptureBar: View {
 enum Grab {
 	static func save(_ all: [Incoming]) async {
 		let page = Store.shared.page
+		// A video gets its own page, unless you're collecting things on another one.
+		if page == nil, all.count == 1, case .link(let url, _) = all[0], Paste.youtube(url.absoluteString) != nil {
+			let made = await Store.shared.make(.video, title: "", url: url.absoluteString)
+			return Toast.show("Saved to \(Kind.video.many)", made.title)
+		}
 		let captures = Incoming.captures(all, page: page)
 		if captures.isEmpty { return Toast.show("Nothing to paste", "Copy some text or a picture first.", bad: true) }
 		for (capture, picture) in captures { await Store.shared.save(capture, image: picture) }

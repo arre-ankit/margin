@@ -11,10 +11,10 @@ import {
 	upload,
 	useApi,
 } from "./api.ts";
-import type { Anchor, Entry, EntryPage } from "./api.ts";
+import type { Anchor, Entry, EntryPage, Mark } from "./api.ts";
 import { Leaf } from "./leaf.tsx";
 import { A, go } from "./router.tsx";
-import { STAGES, WORDS } from "./words.ts";
+import { STAGES, WATCH, watchOf, WORDS } from "./words.ts";
 import {
 	Composer,
 	DeleteButton,
@@ -96,6 +96,7 @@ export function EntryView({
 		setReading(true);
 		setTarget({ anchor: e.meta.anchor!, id: e.id, key: Date.now() });
 	};
+	const setWatch = (watch: string) => void patch(id, { meta: { watch } }).catch(() => {});
 	const card = (s: Entry) => (
 		<Leaf
 			key={s.id}
@@ -138,14 +139,31 @@ export function EntryView({
 			/>
 		</Suspense>
 	) : entry.kind === "video" && entry.meta.youtube ? (
-		<Player id={entry.meta.youtube} title={entry.title} seek={seek} now={now} />
+		<Player
+			id={entry.meta.youtube}
+			title={entry.title}
+			seek={seek}
+			now={now}
+			onPlay={() => watchOf(entry).id === "to" && setWatch("watching")}
+			onEnd={() => watchOf(entry).id !== "done" && setWatch("done")}
+		/>
 	) : null;
 
 	const isVideo = entry.kind === "video";
+	const inOrder = [...snippets].sort(
+		(a, b) =>
+			(isVideo
+				? (a.meta.t ?? 0) - (b.meta.t ?? 0)
+				: (a.meta.anchor?.page ?? 1e6) - (b.meta.anchor?.page ?? 1e6)) ||
+			a.created_at - b.created_at,
+	);
 	const write = (
 		<Composer
 			parentId={id}
-			meta={() => (isVideo ? { t: Math.floor(now.current()) } : {})}
+			meta={() => {
+				const t = Math.floor(now.current());
+				return isVideo && t > 0 ? { t } : {};
+			}}
 			onAdded={(added) => setFocus(added.id)}
 		/>
 	);
@@ -189,17 +207,16 @@ export function EntryView({
 						{entry.kind === "book" && <h2>Notes on the whole book</h2>}
 						{/* While a video plays you write as you go, so writing comes first there. */}
 						{isVideo && write}
-						<div className="sheet">
-							{[...snippets]
-								.sort(
-									(a, b) =>
-										(isVideo
-											? (a.meta.t ?? 0) - (b.meta.t ?? 0)
-											: (a.meta.anchor?.page ?? 1e6) - (b.meta.anchor?.page ?? 1e6)) ||
-										a.created_at - b.created_at,
-								)
-								.map(card)}
-						</div>
+						{entry.meta.chapters?.length ? (
+							<Outline
+								marks={entry.meta.chapters}
+								notes={inOrder}
+								card={card}
+								onTime={(t) => seek.current?.(t)}
+							/>
+						) : (
+							<div className="sheet">{inOrder.map(card)}</div>
+						)}
 						{!isVideo && write}
 					</section>
 				)}
@@ -208,6 +225,38 @@ export function EntryView({
 			</div>
 			{pane && !isVideo && <div className="pane pane-pdf">{pane}</div>}
 		</div>
+	);
+}
+
+/** A video's own chapters, each with the notes you wrote during it. */
+function Outline({
+	marks,
+	notes,
+	card,
+	onTime,
+}: {
+	marks: Array<Mark>;
+	notes: Array<Entry>;
+	card: (e: Entry) => ReactNode;
+	onTime: (t: number) => void;
+}) {
+	const during = (from: number, to: number) =>
+		notes.filter((n) => (n.meta.t ?? -1) >= from && (n.meta.t ?? -1) < to);
+	return (
+		<>
+			<div className="sheet">{during(-Infinity, marks[0].t).map(card)}</div>
+			<ol className="outline">
+				{marks.map((m, i) => (
+					<li key={m.t}>
+						<button type="button" onClick={() => onTime(m.t)}>
+							<small>{clock(m.t)}</small>
+							<span>{m.title}</span>
+						</button>
+						<div className="sheet">{during(m.t, marks[i + 1]?.t ?? Infinity).map(card)}</div>
+					</li>
+				))}
+			</ol>
+		</>
 	);
 }
 
@@ -325,6 +374,8 @@ function Heading({
 					<h1>{nameOf(entry)}</h1>
 					<div className="row byline">
 						{entry.meta.author && <span>{entry.meta.author}</span>}
+						{entry.meta.length && <span>{clock(entry.meta.length)}</span>}
+						{entry.meta.published && <span>{entry.meta.published.slice(0, 4)}</span>}
 						{entry.meta.url && /^https?:/.test(entry.meta.url) && (
 							<a href={entry.meta.url} target="_blank" rel="noreferrer">
 								Open original ↗
@@ -352,6 +403,25 @@ function Heading({
 								)
 							: entry.kind === "chapter" && <PdfControl entry={entry} />}
 					</div>
+					{entry.kind === "video" && (
+						<div className="segmented watch" role="group" aria-label="Watching">
+							{WATCH.map((w) => (
+								<button
+									key={w.id}
+									type="button"
+									aria-pressed={watchOf(entry).id === w.id}
+									onClick={() =>
+										void patch(entry.id, { meta: { watch: w.id } }).catch((x: Error) =>
+											setError(x.message),
+										)
+									}
+								>
+									{w.label}
+								</button>
+							))}
+						</div>
+					)}
+					{!editing && error && <p className="error">{error}</p>}
 				</>
 			)}
 		</header>
@@ -663,10 +733,16 @@ export function Peek({ id, onClose }: { id: string; onClose: () => void }) {
 type YT = {
 	Player: new (
 		el: HTMLElement,
-		o: { videoId: string; host: string; playerVars: Record<string, number> },
+		o: {
+			videoId: string;
+			host: string;
+			playerVars: Record<string, number>;
+			events: { onStateChange: (e: { data: number }) => void };
+		},
 	) => {
 		getCurrentTime?: () => number;
 		seekTo?: (t: number, ahead: boolean) => void;
+		playVideo?: () => void;
 		destroy: () => void;
 	};
 };
@@ -694,15 +770,21 @@ function Player({
 	title,
 	seek,
 	now,
+	onPlay,
+	onEnd,
 }: {
 	id: string;
 	title: string;
+	onPlay: () => void;
+	onEnd: () => void;
 	seek: React.RefObject<((t: number) => void) | undefined>;
 	now: React.RefObject<() => number>;
 }) {
 	const holder = useRef<HTMLDivElement>(null);
 	const [time, setTime] = useState(0);
 	const [error, setError] = useState("");
+	const on = useRef({ onPlay, onEnd });
+	on.current = { onPlay, onEnd };
 	useEffect(() => {
 		let player: InstanceType<YT["Player"]> | undefined;
 		let live = true;
@@ -717,9 +799,22 @@ function Player({
 					videoId: id,
 					host: "https://www.youtube-nocookie.com",
 					playerVars: { rel: 0 },
+					events: {
+						// YouTube's numbers: 1 is playing, 0 is finished.
+						onStateChange: ({ data }) => {
+							if (data === 1) {
+								on.current.onPlay();
+							} else if (data === 0) {
+								on.current.onEnd();
+							}
+						},
+					},
 				});
 				now.current = () => player?.getCurrentTime?.() ?? 0;
-				seek.current = (t) => player?.seekTo?.(t, true);
+				seek.current = (t) => {
+					player?.seekTo?.(t, true);
+					player?.playVideo?.();
+				};
 			},
 			(error_: Error) => setError(error_.message),
 		);
@@ -734,7 +829,12 @@ function Player({
 	return (
 		<section aria-label={title}>
 			<div ref={holder} className="player" />
-			<p className="muted">{error || `Notes you save now are marked ${clock(time)}.`}</p>
+			<p className="muted">
+				{error ||
+					(time >= 1
+						? `Notes you save now are marked ${clock(time)}.`
+						: "Play it, and your notes keep the time.")}
+			</p>
 		</section>
 	);
 }

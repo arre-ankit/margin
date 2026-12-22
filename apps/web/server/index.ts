@@ -15,6 +15,7 @@ import {
 } from "./passkeys.ts";
 import { destroy, discard, emptyOld, KEEP_DAYS, listTrash, restore } from "./trash.ts";
 import type { Bindings, EntryRow } from "./types.ts";
+import { fillVideo, findVideo, isVideoId } from "./videos.ts";
 
 type C = Context<{ Bindings: Bindings }>;
 
@@ -225,6 +226,9 @@ app.get("/entries/:id", async (c) => {
 	if (!entry) {
 		return bad(c, "This no longer exists.", 404);
 	}
+	if (entry.kind === "video") {
+		c.executionCtx.waitUntil(fillVideo(c.env, id));
+	}
 	const [trail, children, linked] = await Promise.all([
 		ancestors(c.env, id),
 		c.env.DB.prepare(`${SELECT} WHERE e.parent_id = ? ORDER BY e.position, e.created_at`)
@@ -314,6 +318,9 @@ app.post("/entries", async (c) => {
 		return c.json({ id, kind, parent_id: parentId, topic, meta: {}, files: [] }, 201);
 	}
 	c.executionCtx.waitUntil(index(c.env, id));
+	if (kind === "video") {
+		c.executionCtx.waitUntil(fillVideo(c.env, id));
+	}
 	return c.json(shape(saved), 201);
 });
 
@@ -563,17 +570,9 @@ app.get("/books/:key/chapters", async (c) => {
 	return c.json(await findChapters(key, title, (c.req.query("author") ?? "").slice(0, 200)));
 });
 
-/** YouTube shares a video's title without a key. Only ever called for youtube.com ids. */
 app.get("/youtube/:id", async (c) => {
 	const id = c.req.param("id");
-	if (!/^[\w-]{11}$/.test(id)) {
-		return bad(c, "That isn't a YouTube video.");
-	}
-	const res = await fetch(
-		`https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=${id}`,
-	).catch(() => null);
-	const info = res?.ok ? await res.json<{ title?: string; author_name?: string }>() : {};
-	return c.json({ title: info.title ?? "", author: info.author_name ?? "" });
+	return isVideoId(id) ? c.json(await findVideo(id)) : bad(c, "That isn't a YouTube video.");
 });
 
 app.notFound((c) => c.json({ error: "Not found." }, 404));

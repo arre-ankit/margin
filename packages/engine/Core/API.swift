@@ -173,11 +173,14 @@ public actor API {
 		return try await JSONDecoder().decode(Chapters.self, from: send("/books/\(book.key)/chapters?\(query)"))
 	}
 
-	private struct Video: Decodable { let title: String, author: String }
-	public func video(_ id: String) async -> (title: String, author: String)? {
-		guard let data = try? await send("/youtube/\(id)"), let v = try? JSONDecoder().decode(Video.self, from: data) else {
-			return nil
-		}
-		return (v.title, v.author)
+	public struct Video: Decodable, Sendable {
+		public let title: String, author: String
+		public let length: Double?, published: String?, chapters: [VideoMark]?
+	}
+	/// Nothing if it can't be looked up now. Margin fills the details in later by itself.
+	public func video(_ id: String) async -> Video? {
+		guard let data = try? await send("/youtube/\(id)"), let v = try? JSONDecoder().decode(Video.self, from: data), !v.title.isEmpty
+		else { return nil }
+		return v
 	}
 }

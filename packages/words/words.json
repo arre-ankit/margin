@@ -13,7 +13,7 @@
 		"video": {
 			"one": "Video",
 			"many": "Videos",
-			"empty": "Paste a YouTube link to keep notes on it."
+			"empty": "Share or paste a YouTube link. Its chapters fill in by themselves."
 		},
 		"problem": {
 			"one": "Problem",
@@ -49,6 +49,11 @@
 			"code": false
 		}
 	],
+	"watch": [
+		{ "id": "to", "label": "To watch" },
+		{ "id": "watching", "label": "Watching" },
+		{ "id": "done", "label": "Done" }
+	],
 	"words": {
 		"everything": "Everything",
 		"trash": "Trash",
@@ -67,6 +72,9 @@
 		"topic": "Topic",
 		"noTopic": "No topic",
 		"videoField": "YouTube link",
+		"all": "All",
+		"whySave": "Why save this?",
+		"alreadySaved": "Already in Margin",
 		"problemField": "LeetCode link or name",
 		"notYouTube": "Paste the video's YouTube link.",
 		"notLeetCode": "That isn't a LeetCode link. Type the problem's name instead.",

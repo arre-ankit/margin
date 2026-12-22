@@ -3,7 +3,7 @@ enum Words {
 	static let kinds: [String: (one: String, many: String, empty: String)] = [
 		"note": ("Page", "Pages", "A page can be about anything: an idea, a course, an article, a company."),
 		"book": ("Book", "Books", "Search for a book to fill in its author and chapters."),
-		"video": ("Video", "Videos", "Paste a YouTube link to keep notes on it."),
+		"video": ("Video", "Videos", "Share or paste a YouTube link. Its chapters fill in by themselves."),
 		"problem": ("Problem", "Problems", "Keep your first try, your thinking and the solution together."),
 		"chapter": ("Chapter", "Chapters", ""),
 		"snippet": ("Note", "Notes", ""),
@@ -13,6 +13,11 @@ enum Words {
 		("thinking", "How I thought", "Where did you start, what did you rule out, and why?", false),
 		("solution", "Solution", "The version you'd want to remember", true),
 		("notes", "Notes", "The pattern, the complexity, what to remember", false),
+	]
+	static let watch: [(id: String, label: String)] = [
+		("to", "To watch"),
+		("watching", "Watching"),
+		("done", "Done"),
 	]
 	static let `everything` = "Everything"
 	static let `trash` = "Trash"
@@ -31,6 +36,9 @@ enum Words {
 	static let `topic` = "Topic"
 	static let `noTopic` = "No topic"
 	static let `videoField` = "YouTube link"
+	static let `all` = "All"
+	static let `whySave` = "Why save this?"
+	static let `alreadySaved` = "Already in Margin"
 	static let `problemField` = "LeetCode link or name"
 	static let `notYouTube` = "Paste the video's YouTube link."
 	static let `notLeetCode` = "That isn't a LeetCode link. Type the problem's name instead."

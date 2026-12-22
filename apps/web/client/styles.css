@@ -488,6 +488,10 @@ pre {
 	display: block;
 	width: 100%;
 }
+.tile img[src*="ytimg"] {
+	aspect-ratio: 16 / 9;
+	object-fit: cover;
+}
 .tile-text {
 	display: grid;
 	gap: 2px;
@@ -654,9 +658,13 @@ pre {
 	color: var(--ink);
 }
 .byline {
+	flex-wrap: wrap;
 	color: var(--soft);
-	gap: 16px;
+	gap: 4px 16px;
 	font-size: 14px;
+}
+.byline > :is(span, a) {
+	white-space: nowrap;
 }
 .byline button {
 	color: var(--soft);
@@ -921,6 +929,51 @@ dialog form {
 	overflow: hidden;
 	background: #000;
 	margin-bottom: 8px;
+}
+.outline {
+	list-style: none;
+	margin-bottom: 44px;
+}
+.outline > li {
+	border-top: 1px solid var(--line);
+}
+.outline > li > button {
+	display: flex;
+	align-items: baseline;
+	gap: 16px;
+	justify-content: flex-start;
+	width: 100%;
+	padding: 11px 0;
+	background: none;
+	border-radius: 0;
+	text-align: left;
+	font: 400 17px/1.4 var(--book);
+	white-space: normal;
+}
+.outline > li > button small {
+	flex: none;
+	min-width: 48px;
+	font-family: var(--ui);
+	font-variant-numeric: tabular-nums;
+	color: var(--soft);
+}
+.outline > li > button:hover span {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.outline .sheet {
+	margin: 16px 0 56px;
+}
+.segmented.watch {
+	margin: 14px 0;
+	flex-wrap: wrap;
+}
+.segmented.watch small {
+	margin-left: 4px;
+}
+h1 + .segmented.watch {
+	display: flex;
+	margin-bottom: 28px;
 }
 .player iframe {
 	width: 100%;

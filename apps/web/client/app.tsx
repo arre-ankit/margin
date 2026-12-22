@@ -6,9 +6,10 @@ import { chapterLines } from "./chapters.ts";
 import { EntryView, Peek } from "./entry.tsx";
 import { A, go, useUrl } from "./router.tsx";
 import { Trash } from "./trash.tsx";
-import { KINDS, WORDS } from "./words.ts";
+import { KINDS, WATCH, watchOf, WORDS } from "./words.ts";
 import { METHOD, openWithPasskey, passkeysWork, SecurityDialog } from "./security.tsx";
 import {
+	clock,
 	Composer,
 	createFromUrl,
 	KIND_LABEL,
@@ -211,6 +212,8 @@ export function EntryTile({ e }: { e: Entry }) {
 				<small>
 					{[
 						e.meta.author || KIND_LABEL[e.kind],
+						e.meta.length && clock(e.meta.length),
+						e.kind === "video" && watchOf(e).label,
 						e.topic,
 						e.snippets && `${e.snippets} ${e.snippets === 1 ? "note" : "notes"}`,
 					]
@@ -381,7 +384,9 @@ function Shelf({
 	onAdd: () => void;
 }) {
 	const { data, error } = useApi<Array<Entry>>(`/entries?kind=${kind}`);
-	const groups = Map.groupBy(data ?? [], (e) => e.topic ?? WORDS.noTopic);
+	const [only, setOnly] = useState("");
+	const shown = (data ?? []).filter((e) => !only || watchOf(e).id === only);
+	const groups = Map.groupBy(shown, (e) => e.topic ?? WORDS.noTopic);
 	return (
 		<>
 			<h1>{label}</h1>
@@ -392,6 +397,20 @@ function Shelf({
 					<button type="button" className="primary" onClick={onAdd}>
 						{WORDS.new} {KIND_LABEL[kind].toLowerCase()}
 					</button>
+				</div>
+			)}
+			{kind === "video" && Boolean(data?.length) && (
+				<div className="segmented watch" role="group" aria-label="Show">
+					{[{ id: "", label: WORDS.all }, ...WATCH].map((w) => (
+						<button
+							key={w.id}
+							type="button"
+							aria-pressed={only === w.id}
+							onClick={() => setOnly(w.id)}
+						>
+							{w.label} <small>{data!.filter((e) => !w.id || watchOf(e).id === w.id).length}</small>
+						</button>
+					))}
 				</div>
 			)}
 			{[...groups].map(([topic, items]) => (

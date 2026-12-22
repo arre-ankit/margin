@@ -17,6 +17,16 @@ public struct Source: Codable, Hashable, Sendable {
 	}
 }
 
+/// A chapter of a video, and the second it starts at.
+public struct VideoMark: Codable, Hashable, Sendable {
+	public var t: Double
+	public var title: String
+	public init(t: Double, title: String) {
+		self.t = t
+		self.title = title
+	}
+}
+
 public struct Meta: Codable, Hashable, Sendable {
 	public struct Anchor: Codable, Hashable, Sendable { public var page: Int }
 	public var type: String?
@@ -29,6 +39,12 @@ public struct Meta: Codable, Hashable, Sendable {
 	public var html: String?
 	public var author: String?
 	public var youtube: String?
+	/// A video's length in seconds, the day it came out ("2017-10-05"), and its own chapters.
+	public var length: Double?
+	public var published: String?
+	public var chapters: [VideoMark]?
+	/// "to", "watching" or "done". Nothing means it's still to watch.
+	public var watch: String?
 	/// Open Library's number for a book's cover.
 	public var cover: Int?
 	public var source: Source?
@@ -100,6 +116,7 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
 	/// The highlight as Markdown, if it has a shape worth drawing. Tables saved as plain text count too.
 	public var shape: String? { meta.rich == true ? extra : Rich.table(tabs: extra) }
 	public var isSnippet: Bool { kind == "snippet" }
+	public var watch: String { meta.watch ?? "to" }
 	public func file(_ role: String) -> String? { files.first { $0.role == role }?.id }
 	public var name: String {
 		if !title.isEmpty { return title }
@@ -170,6 +187,28 @@ public struct Snapshot: Codable, Sendable {
 	}
 }
 
+public enum Videos {
+	/// A video's own chapters, each with the notes written during it. Notes without a time come first, under no chapter.
+	public static func outline(_ notes: [Entry], _ marks: [VideoMark]) -> [(mark: VideoMark?, notes: [Entry])] {
+		let marks = marks.sorted { $0.t < $1.t }
+		var out: [(mark: VideoMark?, notes: [Entry])] = [(nil, [])] + marks.map { ($0, []) }
+		for n in notes {
+			let at = n.meta.t.flatMap { t in marks.lastIndex { $0.t <= t } }
+			out[at.map { $0 + 1 } ?? 0].notes.append(n)
+		}
+		return out
+	}
+	/// The topic you gave this channel's last video, or a topic the title names.
+	public static func topic(title: String, author: String, in entries: [Entry], topics: [String]) -> String? {
+		if !author.isEmpty, let last = entries.filter({ $0.kind == "video" && $0.meta.author == author && $0.topic != nil })
+			.max(by: { $0.created_at < $1.created_at })
+		{
+			return last.topic
+		}
+		return topics.first { title.range(of: "\\b\(NSRegularExpression.escapedPattern(for: $0))\\b", options: [.regularExpression, .caseInsensitive]) != nil }
+	}
+}
+
 public enum Paste {
 	/// One chapter per line. Copes with a contents page pasted straight from a shop or a PDF.
 	public static func chapters(_ text: String) -> [String] {
@@ -182,6 +221,20 @@ public enum Paste {
 	}
 	public static func youtube(_ text: String) -> String? {
 		match(text, #"(?:youtube\.com/(?:watch\?(?:\S*&)?v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{11})"#)
+	}
+	/// Where a shared link starts: "…?t=95", "…&t=1m35s".
+	public static func start(_ text: String) -> Double? {
+		guard let raw = match(text, #"[?&#](?:t|start)=((?:\d+h)?(?:\d+m)?(?:\d+s?)?)(?:&|#|\s|$)"#), !raw.isEmpty else { return nil }
+		var total = 0.0
+		var digits = ""
+		for c in raw {
+			if c.isNumber { digits.append(c) } else {
+				total += (Double(digits) ?? 0) * (c == "h" ? 3600 : c == "m" ? 60 : 1)
+				digits = ""
+			}
+		}
+		total += Double(digits) ?? 0
+		return total > 0 ? total : nil
 	}
 	public static func leetcode(_ text: String) -> String? {
 		match(text, #"leetcode\.com/problems/([\w-]+)"#)?.split(separator: "-").map(\.capitalized).joined(separator: " ")

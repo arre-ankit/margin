@@ -12,6 +12,7 @@ struct PageView: View {
 	@State private var deleting = false
 	@State private var chapter = ""
 	@State private var dropping = false
+	@State private var playback = Playback()
 
 	var body: some View {
 		if let e = store.entry(id) {
@@ -23,41 +24,27 @@ struct PageView: View {
 
 	private func content(_ e: Entry) -> some View {
 		let notes = store.snippets(id)
-		return GeometryReader { room in
-		// With space, your words sit beside a highlight; without it, they go underneath.
-		let wide = room.size.width > 940
-		let inset: CGFloat = wide ? LeafView.margin : 0
-		ScrollViewReader { scroll in
-			ScrollView {
-				VStack(alignment: .leading, spacing: 36) {
-					heading(e).padding(.leading, inset)
-					if e.kind == "book" { chapters(e).padding(.leading, inset) }
-					if e.kind == "problem" {
-						ForEach(Words.stages, id: \.id) { s in
-							VStack(alignment: .leading, spacing: 16) {
-								Text(s.label).font(.headline).padding(.leading, inset)
-								ForEach(notes.filter { ($0.meta.stage ?? "notes") == s.id }.reversed()) { LeafView(e: $0, wide: wide) }
-								Composer(parent: e, prompt: s.hint, stage: s.id, startsAsCode: s.code).card()
-									.padding(.leading, inset).padding(.trailing, wide ? LeafView.beside : 0)
-							}
-						}
-					} else {
-						VStack(alignment: .leading, spacing: 34) {
-							ForEach(inOrder(notes, e.kind)) { LeafView(e: $0, wide: wide) }
-							Composer(parent: e).card()
-								.padding(.leading, inset).padding(.trailing, wide ? LeafView.beside : 0)
-						}
-					}
-					if let parent = store.entry(e.parent_id), e.kind == "chapter" { turn(e, in: parent).padding(.leading, inset) }
-					connections(e).padding(.leading, inset)
-				}
-				.frame(maxWidth: 1040).frame(maxWidth: .infinity)
-				.padding(.horizontal, 28).padding(.vertical, 24)
+		return GeometryReader { window in
+		// The video sits beside its notes, or above them in a narrow window.
+		let split = window.size.width > 900
+		let layout = split ? AnyLayout(HStackLayout(alignment: .top, spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+		layout {
+		if let video = e.meta.youtube {
+			VStack(alignment: .leading, spacing: 8) {
+				VideoPlayer(id: video, playback: playback).aspectRatio(16 / 9, contentMode: .fit).background(.black).clipShape(RoundedRectangle(cornerRadius: 12))
+				StampLabel(playback: playback)
 			}
-			.onAppear { if let focus = store.focus { scroll.scrollTo(focus, anchor: .center) } }
-			.onChange(of: store.focus) { if let focus = store.focus { withAnimation { scroll.scrollTo(focus, anchor: .center) } } }
+			.padding([.leading, .top], 24).padding(.trailing, split ? 0 : 24)
+			.frame(width: split ? window.size.width * 0.54 : nil).frame(maxHeight: split ? nil : window.size.height * 0.45)
+		}
+		column(e, notes)
 		}
 		}
+		.onAppear {
+			playback.onPlay = { if let now = store.entry(id), now.watch == "to" { Task { await store.watch(now, "watching") } } }
+			playback.onEnd = { if let now = store.entry(id) { Task { await store.watch(now, "done") } } }
+		}
+		.onDisappear { playback.pause() }
 		.background(Look.ground)
 		.overlay { if dropping { RoundedRectangle(cornerRadius: 12).stroke(Look.marker, lineWidth: 4).padding(6).allowsHitTesting(false) } }
 		.dropDestination(for: URL.self) { urls, _ in
@@ -91,6 +78,62 @@ struct PageView: View {
 			}
 		}
 		.task(id: e.pending) { if !e.pending { await connect() } }
+	}
+
+	private func column(_ e: Entry, _ notes: [Entry]) -> some View {
+		GeometryReader { room in
+		// With space, your words sit beside a highlight; without it, they go underneath.
+		let wide = room.size.width > 940
+		let inset: CGFloat = wide ? LeafView.margin : 0
+		ScrollViewReader { scroll in
+			ScrollView {
+				VStack(alignment: .leading, spacing: 36) {
+					heading(e).padding(.leading, inset)
+					if e.kind == "book" { chapters(e).padding(.leading, inset) }
+					body(e, notes, wide)
+					if let parent = store.entry(e.parent_id), e.kind == "chapter" { turn(e, in: parent).padding(.leading, inset) }
+					connections(e).padding(.leading, inset)
+				}
+				.frame(maxWidth: 1040).frame(maxWidth: .infinity)
+				.padding(.horizontal, 28).padding(.vertical, 24)
+			}
+			.onAppear { if let focus = store.focus { scroll.scrollTo(focus, anchor: .center) } }
+			.onChange(of: store.focus) { if let focus = store.focus { withAnimation { scroll.scrollTo(focus, anchor: .center) } } }
+		}
+		}
+	}
+
+	@ViewBuilder private func body(_ e: Entry, _ notes: [Entry], _ wide: Bool) -> some View {
+		let inset: CGFloat = wide ? LeafView.margin : 0
+		let beside: CGFloat = wide ? LeafView.beside : 0
+		if e.kind == "problem" {
+			ForEach(Words.stages, id: \.id) { s in
+				VStack(alignment: .leading, spacing: 16) {
+					Text(s.label).font(.headline).padding(.leading, inset)
+					ForEach(notes.filter { ($0.meta.stage ?? "notes") == s.id }.reversed()) { LeafView(e: $0, wide: wide) }
+					Composer(parent: e, prompt: s.hint, stage: s.id, startsAsCode: s.code).card()
+						.padding(.leading, inset).padding(.trailing, beside)
+				}
+			}
+		} else if e.kind == "video" {
+			// While a video plays you write as you go, so writing comes first here.
+			Composer(parent: e, playback: playback).card()
+				.padding(.leading, inset).padding(.trailing, beside)
+			VStack(alignment: .leading, spacing: 11) {
+				let parts = Videos.outline(inOrder(notes, e.kind), e.meta.chapters ?? [])
+				ForEach(parts.indices, id: \.self) { i in
+					let part = parts[i]
+					if let mark = part.mark { MarkRow(mark: mark) { playback.seek(mark.t) }.padding(.leading, inset) }
+					ForEach(part.notes) { LeafView(e: $0, wide: wide, onTime: { playback.seek($0) }).padding(.bottom, 20) }
+				}
+			}
+		} else {
+			VStack(alignment: .leading, spacing: 34) {
+				ForEach(inOrder(notes, e.kind)) { LeafView(e: $0, wide: wide) }
+				Composer(parent: e).card()
+					.padding(.leading, inset).padding(.trailing, beside)
+			}
+		}
 	}
 
 	/// Notes follow the book or the video. Anything without a place goes after, in the order it was added.
@@ -152,13 +195,15 @@ struct PageView: View {
 				}
 				.buttonStyle(MarkerButton())
 				.help(live ? "Stop saving captures here" : "Save everything you highlight or screenshot here")
-				if let author = e.meta.author, !author.isEmpty { Text(author).foregroundStyle(.secondary) }
+				let about = [e.meta.author, e.meta.length.map(clock), e.meta.published.map { String($0.prefix(4)) }].compactMap { $0 }.filter { !$0.isEmpty }
+				if !about.isEmpty { Text(about.joined(separator: " · ")).foregroundStyle(.secondary) }
 				if let url = e.meta.url.flatMap(Paste.link) { Link(Words.openOriginal, destination: url) }
 				if e.file("pdf") != nil || store.entry(e.parent_id)?.file("pdf") != nil {
 					Link("Read PDF on the website", destination: store.webURL(id))
 				}
 			}
 			.font(.system(size: 13))
+			if e.kind == "video" { WatchPicker(e: e) }
 			if live {
 				Text(
 					"Select text in any app and press \(store.shortcuts[.text]?.label ?? ""), or \(store.shortcuts[.shot]?.label ?? "") for a screenshot."
@@ -299,6 +344,7 @@ struct LeafView: View {
 	static let beside: CGFloat = 268
 	let e: Entry
 	let wide: Bool
+	var onTime: ((Double) -> Void)?
 	@ObservedObject private var store = Store.shared
 	@State private var hovering = false
 	@State private var editing = false
@@ -343,7 +389,7 @@ struct LeafView: View {
 				Link("p. \(page)", destination: URL(string: "?note=\(e.id)", relativeTo: store.webURL(e.parent_id))!.absoluteURL)
 					.help("Open the PDF at page \(page) on the website")
 			}
-			if let t = e.meta.t { Text(clock(t)) }
+			if let t = e.meta.t { Button(clock(t)) { onTime?(t) }.disabled(onTime == nil).help("Play from here") }
 			if e.pending { PendingMark() }
 		}
 		.font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(.secondary).buttonStyle(.plain)

@@ -13,6 +13,8 @@ export type SnippetType =
 	| "link";
 /** Where a snippet came from in a PDF. Rects are fractions of the page: x, y, width, height. */
 export type Anchor = { page: number; rects?: Array<[number, number, number, number]> };
+/** A chapter of a video, and the second it starts at. */
+export type Mark = { t: number; title: string };
 export type Meta = {
 	type?: SnippetType;
 	anchor?: Anchor;
@@ -25,6 +27,12 @@ export type Meta = {
 	html?: string;
 	author?: string;
 	youtube?: string;
+	/** A video's length in seconds, the day it came out, and its own chapters. */
+	length?: number;
+	published?: string;
+	chapters?: Array<Mark>;
+	/** One of the watch states in words.json. Nothing means it's still to watch. */
+	watch?: string;
 	startPage?: number;
 	/** A highlight worth remembering above the rest. */
 	key?: boolean;

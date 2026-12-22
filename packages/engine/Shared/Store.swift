@@ -194,19 +194,11 @@ final class Store: ObservableObject {
 		_ kind: Kind, title: String, topic: String? = nil, parent: Entry? = nil, author: String? = nil, url: String? = nil,
 		cover: Int? = nil, chapters: [String] = []
 	) async -> Entry {
+		if kind == .video, let url, let id = Paste.youtube(url) { return await video(id, topic: topic) }
 		var meta = Meta()
 		meta.url = url
 		meta.author = author
 		meta.cover = cover
-		var title = title
-		if kind == .video, let url, let id = Paste.youtube(url) {
-			meta.youtube = id
-			if let info = await api.video(id) {
-				if title.isEmpty { title = info.title }
-				meta.author = info.author
-			}
-			if title.isEmpty { title = "YouTube video" }
-		}
 		let topic = topic?.trimmingCharacters(in: .whitespaces)
 		let made = Entry(
 			id: UUID().uuidString.lowercased(), kind: kind.id, parent: parent?.id,
@@ -227,6 +219,23 @@ final class Store: ObservableObject {
 		await show()
 		Task { await sync() }
 		return made
+	}
+
+	/// The same video twice would split its notes over two pages, so this gives back the one you have.
+	private func video(_ id: String, topic: String?) async -> Entry {
+		func known() -> Entry? { pages(Kind.video.id).first { $0.meta.youtube == id } }
+		if let known = known() { return known }
+		let made = Capture.video(id, topic: topic, details: await api.video(id))
+		if let known = known() { return known }
+		do { try await outbox.add(made) } catch { problem = error.localizedDescription }
+		await show()
+		Task { await sync() }
+		return made.entry
+	}
+	/// Playing a video moves it along by itself. If that can't be saved now, it isn't worth interrupting for.
+	func watch(_ e: Entry, _ state: String) async {
+		guard !e.pending, e.watch != state, (try? await api.edit(e.id, ["meta": ["watch": state]])) != nil else { return }
+		await sync()
 	}
 
 	/// Changing something already in Margin needs a connection.

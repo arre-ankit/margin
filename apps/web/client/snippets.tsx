@@ -112,12 +112,24 @@ const safeUrl = (url: string) => (/^https?:\/\//i.test(url) ? url : undefined);
 export async function createFromUrl(url: string, topic: string | null): Promise<Entry | null> {
 	const yt = youtubeId(url);
 	if (yt) {
-		const info = await api<{ title: string; author: string }>(`/youtube/${yt}`);
+		// The same video twice would split its notes over two pages.
+		const known = (await api<Entry[]>("/entries?kind=video")).find((v) => v.meta.youtube === yt);
+		if (known) {
+			return known;
+		}
+		const { title, author, ...details } = await api<{ title: string; author: string }>(
+			`/youtube/${yt}`,
+		);
 		return create({
 			kind: "video",
 			topic,
-			title: info.title || "YouTube video",
-			meta: { url, youtube: yt, author: info.author },
+			title: title || "YouTube video",
+			meta: {
+				url: `https://www.youtube.com/watch?v=${yt}`,
+				youtube: yt,
+				...(author && { author }),
+				...details,
+			},
 		});
 	}
 	const problem = leetcodeTitle(url);

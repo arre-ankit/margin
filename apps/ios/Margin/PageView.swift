@@ -7,6 +7,7 @@ struct PageView: View {
 	@State var focus: String?
 	@ObservedObject private var store = Store.shared
 	@Environment(\.dismiss) private var dismiss
+	@Environment(\.verticalSizeClass) private var height
 	@Environment(\.open) private var open
 	@State private var linked: [(entry: Entry, via: String?)] = []
 	@State private var related: [Entry] = []
@@ -15,6 +16,7 @@ struct PageView: View {
 	@State private var deleting = false
 	@State private var chapter = ""
 	@State private var visit = UUID()
+	@State private var playback = Playback()
 
 	var body: some View {
 		if let e = store.entry(id) { content(e) } else { ContentUnavailableView("This page was deleted", systemImage: "doc.text.magnifyingglass") }
@@ -22,41 +24,25 @@ struct PageView: View {
 
 	private func content(_ e: Entry) -> some View {
 		let notes = store.snippets(id)
-		return ScrollViewReader { scroll in
-			ScrollView {
-				VStack(alignment: .leading, spacing: 40) {
-					heading(e, count: notes.count)
-					if e.kind == "book" { chapters(e) }
-					if e.kind == "problem" {
-						ForEach(Words.stages, id: \.id) { s in
-							let mine = notes.filter { ($0.meta.stage ?? "notes") == s.id }.reversed()
-							VStack(alignment: .leading, spacing: 18) {
-								Text(s.label).font(.headline)
-								if mine.isEmpty { Text(s.hint).foregroundStyle(.secondary) }
-								ForEach(mine) { Leaf(e: $0, focused: focus == $0.id) }
-							}
-						}
-					} else {
-						ForEach(inOrder(notes, e.kind)) { Leaf(e: $0, focused: focus == $0.id) }
-					}
-					if e.kind == "chapter", let book = store.entry(e.parent_id) { turn(e, in: book) }
-					connections(e)
-				}
-				.frame(maxWidth: 680, alignment: .leading).frame(maxWidth: .infinity)
-				.padding(.horizontal, 22).padding(.vertical, 12)
+		return VStack(spacing: 0) {
+			if let video = e.meta.youtube {
+				VideoPlayer(id: video, playback: playback).aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: height == .compact ? 340 : 740)
+					.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity).background(.black)
 			}
-			.scrollDismissesKeyboard(.interactively)
-			.task(id: focus) {
-				guard let focus else { return }
-				try? await Task.sleep(for: .milliseconds(250))
-				withAnimation { scroll.scrollTo(focus, anchor: .center) }
-			}
+			sheet(e, notes)
 		}
 		.background(Look.ground)
-		.safeAreaInset(edge: .bottom) { Composer(parent: e) { focus = $0 } }
+		.safeAreaInset(edge: .bottom) { Composer(parent: e, playback: e.meta.youtube == nil ? nil : playback) { focus = $0 } }
 		.toolbar(.hidden, for: .tabBar)
-		.onAppear { Reading.shared.set(visit, true) }
-		.onDisappear { Reading.shared.set(visit, false) }
+		.onAppear {
+			Reading.shared.set(visit, true)
+			playback.onPlay = { if let now = store.entry(id), now.watch == "to" { Task { await store.watch(now, "watching") } } }
+			playback.onEnd = { if let now = store.entry(id) { Task { await store.watch(now, "done") } } }
+		}
+		.onDisappear {
+			Reading.shared.set(visit, false)
+			playback.pause()
+		}
 		.navigationBarTitleDisplayMode(.inline)
 		.toolbar {
 			ToolbarItem(placement: .topBarTrailing) {
@@ -95,6 +81,51 @@ struct PageView: View {
 		.task(id: e.pending) { if !e.pending { await connect() } }
 	}
 
+	private func sheet(_ e: Entry, _ notes: [Entry]) -> some View {
+		ScrollViewReader { scroll in
+			ScrollView {
+				VStack(alignment: .leading, spacing: 40) {
+					heading(e, count: notes.count)
+					if e.kind == "book" { chapters(e) }
+					body(e, notes)
+					if e.kind == "chapter", let book = store.entry(e.parent_id) { turn(e, in: book) }
+					connections(e)
+				}
+				.frame(maxWidth: 680, alignment: .leading).frame(maxWidth: .infinity)
+				.padding(.horizontal, 22).padding(.vertical, 12)
+			}
+			.scrollDismissesKeyboard(.interactively)
+			.task(id: focus) {
+				guard let focus else { return }
+				try? await Task.sleep(for: .milliseconds(250))
+				withAnimation { scroll.scrollTo(focus, anchor: .center) }
+			}
+		}
+	}
+
+	@ViewBuilder private func body(_ e: Entry, _ notes: [Entry]) -> some View {
+		if e.kind == "problem" {
+			ForEach(Words.stages, id: \.id) { s in
+				let mine = notes.filter { ($0.meta.stage ?? "notes") == s.id }.reversed()
+				VStack(alignment: .leading, spacing: 18) {
+					Text(s.label).font(.headline)
+					if mine.isEmpty { Text(s.hint).foregroundStyle(.secondary) }
+					ForEach(mine) { Leaf(e: $0, focused: focus == $0.id) }
+				}
+			}
+		} else if let marks = e.meta.chapters, !marks.isEmpty {
+			let parts = Videos.outline(inOrder(notes, e.kind), marks)
+			ForEach(parts.indices, id: \.self) { i in
+				let part = parts[i]
+				if let mark = part.mark { MarkRow(mark: mark) { playback.seek(mark.t) }.padding(.bottom, part.notes.isEmpty ? -28 : -14) }
+				ForEach(part.notes) { Leaf(e: $0, focused: focus == $0.id, onTime: { playback.seek($0) }) }
+			}
+		} else {
+			let onTime: ((Double) -> Void)? = e.kind == "video" ? { playback.seek($0) } : nil
+			ForEach(inOrder(notes, e.kind)) { Leaf(e: $0, focused: focus == $0.id, onTime: onTime) }
+		}
+	}
+
 	private func inOrder(_ notes: [Entry], _ kind: String) -> [Entry] {
 		func place(_ n: Entry) -> Double { kind == "video" ? n.meta.t ?? 0 : n.meta.anchor.map { Double($0.page) } ?? .infinity }
 		return notes.sorted { (place($0), $0.created_at) < (place($1), $1.created_at) }
@@ -115,7 +146,9 @@ struct PageView: View {
 					Cover(e: e).frame(width: 78)
 				}
 			}
-			if let author = e.meta.author, !author.isEmpty { Text(author).foregroundStyle(.secondary) }
+			let about = [e.meta.author, e.meta.length.map(clock), e.meta.published.map { String($0.prefix(4)) }].compactMap { $0 }.filter { !$0.isEmpty }
+			if !about.isEmpty { Text(about.joined(separator: " · ")).foregroundStyle(.secondary) }
+			if e.kind == "video" { WatchPicker(e: e) }
 			HStack(spacing: 16) {
 				Button {
 					live ? store.stopCapturing() : store.capture(to: e)
@@ -222,6 +255,7 @@ struct PageView: View {
 struct Leaf: View {
 	let e: Entry
 	let focused: Bool
+	var onTime: ((Double) -> Void)?
 	@ObservedObject private var store = Store.shared
 	@State private var showing = false
 	private var type: String { e.meta.type ?? "text" }
@@ -233,7 +267,7 @@ struct Leaf: View {
 						Link("p. \(page)", destination: URL(string: "?note=\(e.id)", relativeTo: store.webURL(e.parent_id))!.absoluteURL)
 							.accessibilityHint("Opens the PDF on the website")
 					}
-					if let t = e.meta.t { Text(clock(t)) }
+					if let t = e.meta.t { Button(clock(t)) { onTime?(t) }.buttonStyle(.plain).disabled(onTime == nil).accessibilityHint("Plays from here") }
 					if e.pending { PendingMark() }
 				}
 				.font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(.secondary)
@@ -421,6 +455,8 @@ struct TopicSection: View {
 /// Writes to the page you're on. Stays in reach at the bottom, like a message.
 struct Composer: View {
 	let parent: Entry
+	/// The video this page is about, so notes keep the time.
+	var playback: Playback?
 	let onAdded: (String) -> Void
 	@ObservedObject private var store = Store.shared
 	@State private var text = ""
@@ -440,6 +476,7 @@ struct Composer: View {
 			if isProblem && typing {
 				Picker("Section", selection: $stage) { ForEach(Words.stages, id: \.id) { Text($0.label).tag($0.id) } }.pickerStyle(.segmented)
 			}
+			if let playback { StampLabel(playback: playback).padding(.horizontal, 14).padding(.vertical, 5).glassEffect(.regular, in: .capsule) }
 			HStack(alignment: .bottom, spacing: 10) {
 				Menu {
 					Button("Take a picture", systemImage: "camera") { camera = true }
@@ -482,7 +519,8 @@ struct Composer: View {
 		.onChange(of: stage) { code = Words.stages.first { $0.id == stage }?.code ?? false }
 	}
 	private func add(picture: Data) async {
-		let capture = Capture(kind: .image, text: "", page: page, stage: where_)
+		var capture = Capture(kind: .image, text: "", page: page, stage: where_)
+		capture.t = playback?.stamp
 		await store.save(capture, image: picture)
 		onAdded(capture.id)
 	}
@@ -490,12 +528,13 @@ struct Composer: View {
 		for (capture, picture) in Incoming.captures(await Incoming.read(providers), page: page) {
 			var capture = capture
 			capture.stage = where_
+			capture.t = playback?.stamp
 			await store.save(capture, image: picture)
 			onAdded(capture.id)
 		}
 	}
 	private func save() {
-		let capture: Capture
+		var capture: Capture
 		if code {
 			capture = Capture(kind: .code, text: text.trimmingCharacters(in: .newlines), page: page, stage: where_)
 		} else if let link = Paste.link(words) {
@@ -503,8 +542,9 @@ struct Composer: View {
 		} else {
 			capture = Capture(kind: .text, text: words, page: page, stage: where_)
 		}
+		capture.t = playback?.stamp
 		text = ""
-		Task {
+		Task { [capture] in
 			await store.save(capture)
 			onAdded(capture.id)
 		}

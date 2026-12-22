@@ -15,6 +15,8 @@ public struct Capture: Codable, Equatable, Sendable {
 	public var url: String?
 	public var language: String?
 	public var rich: Bool?
+	/// How far into a video this was saved, in seconds.
+	public var t: Double?
 	/// What you added about it while saving.
 	public var own: String?
 
@@ -32,6 +34,22 @@ public struct Capture: Codable, Equatable, Sendable {
 		self.language = language
 		self.rich = rich
 		date = Date()
+	}
+	/// A new page for a YouTube video.
+	public static func video(_ id: String, title: String? = nil, topic: String? = nil, details: API.Video?) -> Capture {
+		var meta = Meta()
+		meta.youtube = id
+		meta.url = "https://www.youtube.com/watch?v=\(id)"
+		if let author = details?.author, !author.isEmpty { meta.author = author }
+		meta.length = details?.length
+		meta.published = details?.published
+		meta.chapters = details?.chapters
+		let topic = topic?.trimmingCharacters(in: .whitespaces)
+		return Capture(
+			page: Entry(
+				id: UUID().uuidString.lowercased(), kind: "video", topic: topic?.isEmpty == false ? topic : nil,
+				// Margin knows this name, and replaces it once it has looked the video up.
+				title: [title, details?.title].compactMap { $0 }.first { !$0.isEmpty } ?? "YouTube video", meta: meta, pending: true))
 	}
 	public init(page entry: Entry) {
 		id = entry.id
@@ -76,6 +94,7 @@ public struct Capture: Codable, Equatable, Sendable {
 		meta.stage = stage
 		meta.url = url
 		meta.rich = rich
+		meta.t = t
 		if kind == .code { meta.language = language ?? "Other" }
 		// A highlight is someone else's words, so it goes in `extra`; `body` is for your own.
 		return Entry(
