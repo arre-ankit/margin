@@ -235,7 +235,7 @@ struct SearchView: View {
 	@State private var text = ""
 	var body: some View {
 		let found = text.isEmpty ? [] : store.search(text, in: store.entries)
-		let likes = text.isEmpty ? [] : store.search(text, in: store.finds)
+		let likes = text.isEmpty || !Profile.hasFinds ? [] : store.search(text, in: store.finds)
 		List {
 			if !likes.isEmpty { Section { AlsoInFinds(text: text) } }
 			ForEach(found.prefix(80)) { e in Button { open(e) } label: { Row(e: e) }.tint(.primary) }

@@ -29,6 +29,7 @@ struct Shortcut: Codable, Equatable {
 
 enum Action: String, CaseIterable, Codable, Identifiable {
 	case text, shot, markup, note, page, find
+	static let allCases: [Action] = [.text, .shot, .markup, .note, .page] + (Profile.hasFinds ? [.find] : [])
 	var id: String { rawValue }
 	var title: String {
 		switch self {

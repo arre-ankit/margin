@@ -26,6 +26,9 @@ import {
 	SnippetCard,
 } from "./snippets.tsx";
 
+/** Finds are still being tried out, so only the local copy shows them. The apps do the same in Profile.swift. */
+const HAS_FINDS = import.meta.env.DEV;
+
 type LockReason = { code: string; error: string; passkeys?: boolean };
 type Topic = { name: string; count: number };
 const SHELVES = (["note", "book", "video", "problem"] as const).map((kind) => ({
@@ -71,7 +74,7 @@ export function App() {
 		const on = tabs.current?.querySelector<HTMLElement>("[aria-current]");
 		tabs.current?.scrollTo({ left: (on?.offsetLeft ?? 0) - tabs.current.offsetLeft - 40 });
 	}, [url.pathname, ready]);
-	const onFinds = /^\/finds(?:\/|$)/.test(url.pathname);
+	const onFinds = HAS_FINDS && /^\/finds(?:\/|$)/.test(url.pathname);
 	useLayoutEffect(() => {
 		document.documentElement.dataset.side = onFinds ? "finds" : "notes";
 	}, [onFinds]);
@@ -103,14 +106,16 @@ export function App() {
 						Margin
 						{import.meta.env.DEV && <span> Local</span>}
 					</A>
-					<nav className="sides" aria-label="Side">
-						<A href="/" aria-current={onFinds ? undefined : "true"}>
-							{WORDS.notes}
-						</A>
-						<A href="/finds" aria-current={onFinds ? "true" : undefined}>
-							{KINDS.find.many}
-						</A>
-					</nav>
+					{HAS_FINDS && (
+						<nav className="sides" aria-label="Side">
+							<A href="/" aria-current={onFinds ? undefined : "true"}>
+								{WORDS.notes}
+							</A>
+							<A href="/finds" aria-current={onFinds ? "true" : undefined}>
+								{KINDS.find.many}
+							</A>
+						</nav>
+					)}
 				</div>
 				{!onFinds && (
 					<nav ref={tabs} className="shelves" aria-label="Main">
@@ -408,7 +413,8 @@ function Everything({ topic, ai, q }: { topic: string | null; ai: boolean; q: st
 		? (found.data ?? []).filter((e) => e.kind !== "find" && (!topic || topicsOf(e).includes(topic)))
 		: all.filter((e) => e.kind !== "chapter" && !isBareTry(e));
 	const error = q ? found.error : list.error;
-	const finds = q && !topic ? (found.data ?? []).filter((e) => e.kind === "find").length : 0;
+	const finds =
+		HAS_FINDS && q && !topic ? (found.data ?? []).filter((e) => e.kind === "find").length : 0;
 	return (
 		<>
 			<div className="search">

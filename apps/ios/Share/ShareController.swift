@@ -64,7 +64,7 @@ struct ShareView: View {
 	@State private var topics: [String] = []
 	@State private var topic = ""
 	/// Remembers the side you shared to last.
-	@State private var toFinds = Profile.defaults.bool(forKey: "shareToFinds")
+	@State private var toFinds = Profile.hasFinds && Profile.defaults.bool(forKey: "shareToFinds")
 	@State private var ribbon = ""
 	private var drafts: [FindDraft] { Incoming.finds(items ?? []) }
 	/// A recording has no place in notes.
@@ -73,7 +73,7 @@ struct ShareView: View {
 	var body: some View {
 		NavigationStack {
 			Form {
-				if !onlyFinds {
+				if Profile.hasFinds && !onlyFinds {
 					Section {
 						Picker("Save to", selection: $toFinds) {
 							Text(Words.notes).tag(false)
@@ -127,7 +127,8 @@ struct ShareView: View {
 			var seen: Set<String> = []
 			pages = (first + all).filter { seen.insert($0.id).inserted }
 			if let page { self.page = pages.first { $0.id == page.id } }
-			let read = await Incoming.read(providers, title: title, words: words, clips: true)
+			let read = await Incoming.read(providers, title: title, words: words, clips: Profile.hasFinds)
+			if read.isEmpty && !Profile.hasFinds { trouble = "Notes can’t hold this yet." }
 			ribbon = FindDraft.type(Incoming.finds(read).first?.thing) ?? ""
 			let link = read.lazy.compactMap { item -> String? in
 				switch item {

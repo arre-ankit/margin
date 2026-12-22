@@ -13,7 +13,9 @@ struct MarginApp: App {
 			.commands {
 				CommandGroup(replacing: .newItem) {
 					Button("\(Words.new) \(Kind.page.one.lowercased())…") { store.creating = .page }.keyboardShortcut("n")
-					Button("\(Words.saveFind)…") { store.saving = FindDraft() }.keyboardShortcut("n", modifiers: [.command, .shift])
+					if Profile.hasFinds {
+						Button("\(Words.saveFind)…") { store.saving = FindDraft() }.keyboardShortcut("n", modifiers: [.command, .shift])
+					}
 				}
 				CommandGroup(replacing: .appSettings) {
 					Button("Settings…") { store.go(.settings) }.keyboardShortcut(",")
@@ -32,7 +34,7 @@ struct MarginApp: App {
 							.keyboardShortcut(KeyEquivalent(Character("\(i + 2)")))
 					}
 					Button(Words.history) { store.go(.history) }.keyboardShortcut("6")
-					Button(Kind.find.many) { store.go(.finds("")) }.keyboardShortcut("0")
+					if Profile.hasFinds { Button(Kind.find.many) { store.go(.finds("")) }.keyboardShortcut("0") }
 					Divider()
 					Button("Sync now") { Task { await store.sync() } }.keyboardShortcut("r")
 					Divider()

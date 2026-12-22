@@ -8,6 +8,8 @@ enum Profile {
 	/// "Margin", or "Margin Local" for the development copy.
 	static let name = info("CFBundleName") ?? "Margin"
 	static let isLocal = info("MarginLocal") == "YES" || Bundle.main.bundleIdentifier?.hasSuffix(".local") == true
+	/// Finds are still being tried out, so only the development copy shows them. The website does the same in app.tsx.
+	static let hasFinds = isLocal
 	/// A separate, empty library for trying things out: MARGIN_PROFILE=test
 	private static let trial = ProcessInfo.processInfo.environment["MARGIN_PROFILE"]
 	static let id = trial ?? (isLocal ? "local" : nil)

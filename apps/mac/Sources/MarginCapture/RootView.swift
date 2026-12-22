@@ -18,11 +18,13 @@ struct MainView: View {
 		NavigationSplitView {
 			List(selection: place) {
 				if Store.isLocal { Label("Local copy", systemImage: "hammer").font(.callout.weight(.semibold)).selectionDisabled() }
-				Picker("Side", selection: Binding(get: { store.onFinds }, set: { store.go($0 ? .finds("") : .everything) })) {
-					Text(Words.notes).tag(false)
-					Text(Kind.find.many).tag(true)
+				if Profile.hasFinds {
+					Picker("Side", selection: Binding(get: { store.onFinds }, set: { store.go($0 ? .finds("") : .everything) })) {
+						Text(Words.notes).tag(false)
+						Text(Kind.find.many).tag(true)
+					}
+					.pickerStyle(.segmented).labelsHidden().selectionDisabled()
 				}
-				.pickerStyle(.segmented).labelsHidden().selectionDisabled()
 				if store.onFinds { finds } else {
 					Section("Library") {
 						Label(Words.everything, systemImage: "square.grid.2x2").tag(Route.everything)

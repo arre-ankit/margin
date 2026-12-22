@@ -577,7 +577,7 @@ struct AlsoInFinds: View {
 	let text: String
 	@ObservedObject private var store = Store.shared
 	var body: some View {
-		let n = text.isEmpty ? 0 : store.search(text, in: store.finds).count
+		let n = text.isEmpty || !Profile.hasFinds ? 0 : store.search(text, in: store.finds).count
 		if n > 0 {
 			Button {
 				store.findText = text

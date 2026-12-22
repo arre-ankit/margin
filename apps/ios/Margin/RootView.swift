@@ -39,7 +39,7 @@ struct RootView: View {
 				Tab(Words.everything, systemImage: "square.grid.2x2", value: 0) { Stack { HomeView() } }
 				Tab("Library", systemImage: "books.vertical", value: 1) { Stack { LibraryView() } }
 				Tab(Words.history, systemImage: "clock.arrow.circlepath", value: 4) { Stack { History() } }
-				Tab(Kind.find.many, systemImage: "bookmark", value: 3) { FindsView() }
+				if Profile.hasFinds { Tab(Kind.find.many, systemImage: "bookmark", value: 3) { FindsView() } }
 				Tab(value: 2, role: .search) { Stack { SearchView() } }
 			}
 			.tabBarMinimizeBehavior(.onScrollDown)
