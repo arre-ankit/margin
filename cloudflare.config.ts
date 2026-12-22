@@ -26,8 +26,13 @@ export default defineConfig(({ mode }) => {
 				traces: { enabled: true, headSamplingRate: 0.05 },
 				issues: { enabled: true },
 			},
-			// Every night, remove what has been in the trash for 30 days.
-			triggers: [triggers.scheduled({ schedule: "0 21 * * *" })],
+			triggers: [
+				// ankitkr.com's own site has a route covering every subdomain, and routes beat custom
+				// domains. The most specific route wins, so this keeps notes. pointed at Margin.
+				triggers.fetch({ pattern: "notes.ankitkr.com/*", zone: "ankitkr.com" }),
+				// Every night, remove what has been in the trash for 30 days.
+				triggers.scheduled({ schedule: "0 21 * * *" }),
+			],
 			env: {
 				DB: bindings.d1({
 					name: "interview-prep",
