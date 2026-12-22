@@ -4,12 +4,12 @@ enum Words {
 		"note": ("Page", "Pages", "A page can be about anything: an idea, a course, an article, a company."),
 		"book": ("Book", "Books", "Search for a book to fill in its author and chapters."),
 		"video": ("Video", "Videos", "Share or paste a YouTube link. Its chapters fill in by themselves."),
-		"problem": ("Problem", "Problems", "Keep your first try, your thinking and the solution together."),
+		"problem": ("Problem", "Problems", "Share or paste a LeetCode link. Margin tells you when to solve it again."),
 		"chapter": ("Chapter", "Chapters", ""),
 		"snippet": ("Note", "Notes", ""),
 	]
 	static let stages: [(id: String, label: String, hint: String, code: Bool)] = [
-		("first", "First try", "What did you write before looking anything up?", true),
+		("first", "Tries", "Your code, or a few words. You can leave this empty.", true),
 		("thinking", "How I thought", "Where did you start, what did you rule out, and why?", false),
 		("solution", "Solution", "The version you'd want to remember", true),
 		("notes", "Notes", "The pattern, the complexity, what to remember", false),
@@ -18,6 +18,11 @@ enum Words {
 		("to", "To watch"),
 		("watching", "Watching"),
 		("done", "Done"),
+	]
+	static let results: [(id: String, label: String, days: [Int])] = [
+		("alone", "Solved alone", [3, 7, 30]),
+		("hint", "Needed a hint", [2]),
+		("saw", "Saw the answer", [1]),
 	]
 	static let `everything` = "Everything"
 	static let `trash` = "Trash"
@@ -40,6 +45,18 @@ enum Words {
 	static let `whySave` = "Why save this?"
 	static let `alreadySaved` = "Already in Margin"
 	static let `problemField` = "LeetCode link or name"
+	static let `example` = "Example"
+	static let `trick` = "The trick"
+	static let `trickHint` = "The one idea that cracks it"
+	static let `showTrick` = "Show the trick"
+	static let `hideTrick` = "Hide it"
+	static let `howDidItGo` = "How did it go?"
+	static let `addTry` = "Add a try"
+	static let `notTried` = "Not tried yet"
+	static let `solveAgain` = "Solve again"
+	static let `timeAgain` = "Time to solve this again"
+	static let `hiddenNotes` = "Your notes are hidden, so you can test yourself."
+	static let `showNotes` = "Show my notes"
 	static let `notYouTube` = "Paste the video's YouTube link."
 	static let `notLeetCode` = "That isn't a LeetCode link. Type the problem's name instead."
 	static let `chaptersField` = "Chapters, one per line"

@@ -15,6 +15,9 @@ struct PageView: View {
 	@State private var editing = false
 	@State private var deleting = false
 	@State private var chapter = ""
+	/// You asked to see the notes, though it is time to solve this again.
+	@State private var shown = false
+	@State private var trying = false
 	@State private var visit = UUID()
 	@State private var playback = Playback()
 
@@ -56,6 +59,7 @@ struct PageView: View {
 			}
 		}
 		.sheet(isPresented: $editing) { EditPageSheet(e: e) }
+		.sheet(isPresented: $trying) { TrySheet(e: e) }
 		.sheet(isPresented: $linking) {
 			PagePicker(title: Words.linkTo, canCreate: false, hiding: id) { other in
 				Task {
@@ -105,13 +109,14 @@ struct PageView: View {
 
 	@ViewBuilder private func body(_ e: Entry, _ notes: [Entry]) -> some View {
 		if e.kind == "problem" {
-			ForEach(Words.stages, id: \.id) { s in
-				let mine = notes.filter { ($0.meta.stage ?? "notes") == s.id }.reversed()
+			ProblemTop(e: e)
+			if testing(e) {
 				VStack(alignment: .leading, spacing: 18) {
-					Text(s.label).font(.headline)
-					if mine.isEmpty { Text(s.hint).foregroundStyle(.secondary) }
-					ForEach(mine) { Leaf(e: $0, focused: focus == $0.id) }
+					HiddenNotes { withAnimation { shown = true } }
+					tryButton
 				}
+			} else {
+				stages(notes)
 			}
 		} else if let marks = e.meta.chapters, !marks.isEmpty {
 			let parts = Videos.outline(inOrder(notes, e.kind), marks)
@@ -123,6 +128,20 @@ struct PageView: View {
 		} else {
 			let onTime: ((Double) -> Void)? = e.kind == "video" ? { playback.seek($0) } : nil
 			ForEach(inOrder(notes, e.kind)) { Leaf(e: $0, focused: focus == $0.id, onTime: onTime) }
+		}
+	}
+
+	private func testing(_ e: Entry) -> Bool { !shown && focus == nil && store.isDue(e) }
+	private var tryButton: some View { Button(Words.addTry, systemImage: "plus") { trying = true }.buttonStyle(MarkerButton()) }
+	private func stages(_ notes: [Entry]) -> some View {
+		ForEach(Words.stages, id: \.id) { s in
+			let mine = notes.filter { ($0.meta.stage ?? "notes") == s.id }.reversed()
+			VStack(alignment: .leading, spacing: 18) {
+				Text(s.label).font(.headline)
+				if mine.isEmpty { Text(s.id == Problems.stage ? Words.notTried : s.hint).foregroundStyle(.secondary) }
+				ForEach(mine) { Leaf(e: $0, focused: focus == $0.id) }
+				if s.id == Problems.stage { tryButton }
+			}
 		}
 	}
 
@@ -149,6 +168,7 @@ struct PageView: View {
 			let about = [e.meta.author, e.meta.length.map(clock), e.meta.published.map { String($0.prefix(4)) }].compactMap { $0 }.filter { !$0.isEmpty }
 			if !about.isEmpty { Text(about.joined(separator: " · ")).foregroundStyle(.secondary) }
 			if e.kind == "video" { WatchPicker(e: e) }
+			if e.kind == "problem" { ProblemFacts(e: e, testing: testing(e)) }
 			HStack(spacing: 16) {
 				Button {
 					live ? store.stopCapturing() : store.capture(to: e)
@@ -272,12 +292,15 @@ struct Leaf: View {
 				}
 				.font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(.secondary)
 			}
+			TryLabel(e: e)
 			if type == "quote", let shape = e.shape {
 				RichText(shape, size: 18, serif: true)
 			} else if type == "quote" {
 				let key = e.meta.key == true
 				Text(e.extra).font(Look.book(key ? 26 : 20, key ? .medium : .regular)).lineSpacing(key ? 4 : 7).textSelection(.enabled)
 					.fixedSize(horizontal: false, vertical: true)
+			} else if e.isBareTry {
+				EmptyView()
 			} else if type == "text" {
 				RichText(e.body, size: 17)
 			} else {
@@ -336,6 +359,20 @@ struct NoteMenu: ViewModifier {
 				Text("It also leaves the website. You can restore it from the trash for 30 days.")
 			}
 			.fullScreenCover(isPresented: $showing) { FullScreen(e: e) }
+	}
+}
+
+struct TrySheet: View {
+	let e: Entry
+	@Environment(\.dismiss) private var dismiss
+	var body: some View {
+		NavigationStack {
+			ScrollView { TryBox(parent: e) { dismiss() }.padding(20) }
+				.background(Look.ground)
+				.navigationTitle(Words.addTry).navigationBarTitleDisplayMode(.inline)
+				.toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } } }
+		}
+		.presentationDetents([.medium, .large])
 	}
 }
 
@@ -461,7 +498,7 @@ struct Composer: View {
 	@ObservedObject private var store = Store.shared
 	@State private var text = ""
 	@State private var code = false
-	@State private var stage = "first"
+	@State private var stage = "notes"
 	@State private var choosing = false
 	@State private var photos: [PhotosPickerItem] = []
 	@State private var camera = false
@@ -474,7 +511,7 @@ struct Composer: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 8) {
 			if isProblem && typing {
-				Picker("Section", selection: $stage) { ForEach(Words.stages, id: \.id) { Text($0.label).tag($0.id) } }.pickerStyle(.segmented)
+				Picker("Section", selection: $stage) { ForEach(Words.stages.filter { $0.id != Problems.stage }, id: \.id) { Text($0.label).tag($0.id) } }.pickerStyle(.segmented)
 			}
 			if let playback { StampLabel(playback: playback).padding(.horizontal, 14).padding(.vertical, 5).glassEffect(.regular, in: .capsule) }
 			HStack(alignment: .bottom, spacing: 10) {

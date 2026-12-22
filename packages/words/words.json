@@ -18,7 +18,7 @@
 		"problem": {
 			"one": "Problem",
 			"many": "Problems",
-			"empty": "Keep your first try, your thinking and the solution together."
+			"empty": "Share or paste a LeetCode link. Margin tells you when to solve it again."
 		},
 		"chapter": { "one": "Chapter", "many": "Chapters", "empty": "" },
 		"snippet": { "one": "Note", "many": "Notes", "empty": "" }
@@ -26,8 +26,8 @@
 	"stages": [
 		{
 			"id": "first",
-			"label": "First try",
-			"hint": "What did you write before looking anything up?",
+			"label": "Tries",
+			"hint": "Your code, or a few words. You can leave this empty.",
 			"code": true
 		},
 		{
@@ -54,6 +54,11 @@
 		{ "id": "watching", "label": "Watching" },
 		{ "id": "done", "label": "Done" }
 	],
+	"results": [
+		{ "id": "alone", "label": "Solved alone", "days": [3, 7, 30] },
+		{ "id": "hint", "label": "Needed a hint", "days": [2] },
+		{ "id": "saw", "label": "Saw the answer", "days": [1] }
+	],
 	"words": {
 		"everything": "Everything",
 		"trash": "Trash",
@@ -76,6 +81,18 @@
 		"whySave": "Why save this?",
 		"alreadySaved": "Already in Margin",
 		"problemField": "LeetCode link or name",
+		"example": "Example",
+		"trick": "The trick",
+		"trickHint": "The one idea that cracks it",
+		"showTrick": "Show the trick",
+		"hideTrick": "Hide it",
+		"howDidItGo": "How did it go?",
+		"addTry": "Add a try",
+		"notTried": "Not tried yet",
+		"solveAgain": "Solve again",
+		"timeAgain": "Time to solve this again",
+		"hiddenNotes": "Your notes are hidden, so you can test yourself.",
+		"showNotes": "Show my notes",
 		"notYouTube": "Paste the video's YouTube link.",
 		"notLeetCode": "That isn't a LeetCode link. Type the problem's name instead.",
 		"chaptersField": "Chapters, one per line",

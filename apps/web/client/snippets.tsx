@@ -17,7 +17,8 @@ import type { Entry, Kind, Meta } from "./api.ts";
 import { DrawPad, InkPreview, toPng } from "./ink.tsx";
 import { markdownFrom, tableFromTabs } from "./rich.ts";
 import { A } from "./router.tsx";
-import { KINDS, WORDS } from "./words.ts";
+import { resultOf } from "./problems.ts";
+import { KINDS, RESULTS, WORDS } from "./words.ts";
 
 export const KIND_LABEL: Record<Kind, string> = {
 	book: KINDS.book.one,
@@ -51,6 +52,9 @@ export function nameOf(e: Entry): string {
 		return text.length > 90 ? `${text.slice(0, 90)}…` : text;
 	}
 	const type = e.meta.type;
+	if (e.meta.result) {
+		return resultOf(e.meta.result)?.label ?? "";
+	}
 	return type === "ink" || type === "drawing"
 		? WORDS.drawing
 		: type === "image"
@@ -99,13 +103,14 @@ const hostOf = (url: string) => {
 		return url;
 	}
 };
-export const leetcodeTitle = (url: string) => {
-	const slug = /leetcode\.com\/problems\/([\w-]+)/.exec(url)?.[1];
-	return slug
-		?.split("-")
+/** "two-sum" from a LeetCode problem's address. */
+export const leetcodeSlug = (url: string) =>
+	/leetcode\.com\/(?:contest\/[\w-]+\/)?problems\/([\w-]+)/i.exec(url)?.[1].toLowerCase();
+const titleOf = (slug: string) =>
+	slug
+		.split("-")
 		.map((w) => (w[0] ?? "").toUpperCase() + w.slice(1))
 		.join(" ");
-};
 const safeUrl = (url: string) => (/^https?:\/\//i.test(url) ? url : undefined);
 
 /** Make a video or problem from a pasted address, or null if it's neither. */
@@ -132,10 +137,23 @@ export async function createFromUrl(url: string, topic: string | null): Promise<
 			},
 		});
 	}
-	const problem = leetcodeTitle(url);
-	return problem
-		? create({ kind: "problem", topic: topic ?? "DSA", title: problem, meta: { url } })
-		: null;
+	const slug = leetcodeSlug(url);
+	if (!slug) {
+		return null;
+	}
+	const known = (await api<Entry[]>("/entries?kind=problem")).find(
+		(p) => (p.meta.leetcode ?? leetcodeSlug(p.meta.url ?? "")) === slug,
+	);
+	if (known) {
+		return known;
+	}
+	const { title, ...details } = await api<{ title: string }>(`/leetcode/${slug}`);
+	return create({
+		kind: "problem",
+		topic: topic ?? "DSA",
+		title: title || titleOf(slug),
+		meta: { url: `https://leetcode.com/problems/${slug}/`, leetcode: slug, ...details },
+	});
 }
 
 type Mode = "text" | "code" | "draw" | "artifact";
@@ -157,6 +175,7 @@ export function Composer({
 	meta,
 	placeholder = WORDS.writeNote,
 	start = "text",
+	results = false,
 	onAdded,
 }: {
 	parentId?: string | null;
@@ -164,6 +183,8 @@ export function Composer({
 	meta?: () => Meta;
 	placeholder?: string;
 	start?: Mode;
+	/** Save by saying how a try at a problem went, with or without any words. */
+	results?: boolean;
 	onAdded?: (e: Entry) => void;
 }) {
 	const [mode, setMode] = useState<Mode>(start);
@@ -216,9 +237,18 @@ export function Composer({
 		}
 		setError("Add a picture. For an .html or .svg file, choose Artifact.");
 	};
-	const save = () => {
+	const save = (result?: string) => {
 		const value = text.trim();
-		if (!value || busy) {
+		if (result) {
+			return void run(async () => {
+				if (mode === "code" && value) {
+					localStorage.setItem("language", language);
+					return create(base({ type: "code", language, result }, { body: text.trimEnd() }));
+				}
+				return create(base({ type: "text", result }, { body: value }));
+			});
+		}
+		if (!value || busy || results) {
 			return;
 		}
 		void run(async () => {
@@ -297,7 +327,7 @@ export function Composer({
 			<textarea
 				aria-label={placeholder}
 				placeholder={
-					mode === "code"
+					mode === "code" && !results
 						? "Paste or write your code"
 						: mode === "artifact"
 							? "Paste a Claude artifact link, or its HTML or SVG"
@@ -348,25 +378,29 @@ export function Composer({
 					<button type="button" aria-pressed={mode === "code"} onClick={() => setMode("code")}>
 						{WORDS.code}
 					</button>
-					<button type="button" onClick={() => setMode("draw")}>
-						{WORDS.drawing}
-					</button>
-					<button
-						type="button"
-						onClick={() => {
-							picker.current!.accept = "image/*";
-							picker.current!.click();
-						}}
-					>
-						{WORDS.picture}
-					</button>
-					<button
-						type="button"
-						aria-pressed={mode === "artifact"}
-						onClick={() => setMode("artifact")}
-					>
-						Artifact
-					</button>
+					{!results && (
+						<>
+							<button type="button" onClick={() => setMode("draw")}>
+								{WORDS.drawing}
+							</button>
+							<button
+								type="button"
+								onClick={() => {
+									picker.current!.accept = "image/*";
+									picker.current!.click();
+								}}
+							>
+								{WORDS.picture}
+							</button>
+							<button
+								type="button"
+								aria-pressed={mode === "artifact"}
+								onClick={() => setMode("artifact")}
+							>
+								Artifact
+							</button>
+						</>
+					)}
 				</div>
 				{mode === "artifact" && (
 					<button
@@ -391,12 +425,22 @@ export function Composer({
 					</select>
 				)}
 				<span className="grow" />
-				{(text || busy) && (
+				{!results && (text || busy) && (
 					<button type="submit" className="primary" disabled={busy || !text.trim()} title="⌘ Enter">
 						{busy ? "Saving…" : "Save"}
 					</button>
 				)}
 			</div>
+			{results && (
+				<div className="row wrap results" role="group" aria-label={WORDS.howDidItGo}>
+					<span>{WORDS.howDidItGo}</span>
+					{RESULTS.map((r) => (
+						<button key={r.id} type="button" disabled={busy} onClick={() => save(r.id)}>
+							{r.label}
+						</button>
+					))}
+				</div>
+			)}
 			<input
 				ref={picker}
 				type="file"

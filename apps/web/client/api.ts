@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Stroke } from "./ink.tsx";
+import type { Try } from "./problems.ts";
 
 export type Kind = "book" | "chapter" | "video" | "problem" | "note" | "snippet";
 export type SnippetType =
@@ -33,6 +34,16 @@ export type Meta = {
 	chapters?: Array<Mark>;
 	/** One of the watch states in words.json. Nothing means it's still to watch. */
 	watch?: string;
+	/** A LeetCode problem's name in its address, and what LeetCode says about it. */
+	leetcode?: string;
+	number?: string;
+	difficulty?: string;
+	patterns?: Array<string>;
+	example?: string;
+	/** Your one-line reminder of how a problem is solved. */
+	trick?: string;
+	/** How a try at a problem went. One of the results in words.json. */
+	result?: string;
 	startPage?: number;
 	/** A highlight worth remembering above the rest. */
 	key?: boolean;
@@ -67,6 +78,8 @@ export type Entry = {
 	grand_title: string | null;
 	links: number;
 	snippets: number;
+	/** Every try at a problem. */
+	tries?: Array<Try>;
 	via?: string;
 	deleted_at?: number | null;
 	/** How many other things were deleted along with this one. */

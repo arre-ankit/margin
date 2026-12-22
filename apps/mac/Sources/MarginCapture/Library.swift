@@ -39,7 +39,7 @@ struct HomeView: View {
 
 	private var items: [Entry] {
 		let here = store.entries.filter { topic == nil || $0.topic == topic }
-		return text.isEmpty ? here.filter { $0.kind != "chapter" } : store.search(text, in: here)
+		return text.isEmpty ? here.filter { $0.kind != "chapter" && !$0.isBareTry } : store.search(text, in: here)
 	}
 	var body: some View {
 		let all = items
@@ -74,11 +74,12 @@ struct ShelfView: View {
 	@State private var only = ""
 	var body: some View {
 		let all = store.pages(kind.id)
-		let groups = Dictionary(grouping: all.filter { only.isEmpty || $0.watch == only }) { $0.topic ?? Words.noTopic }
+		let groups = Dictionary(grouping: all.filter { store.fits($0, only) }) { $0.topic ?? Words.noTopic }
 		ScrollView {
 			VStack(alignment: .leading, spacing: 28) {
 				Text(kind.many).font(Look.book(32))
 				if kind == .video && !all.isEmpty { WatchFilter(only: $only).fixedSize() }
+				if kind == .problem && !all.isEmpty { ProblemFilter(only: $only).fixedSize() }
 				ForEach(groups.keys.sorted { ($0 == Words.noTopic ? 1 : 0, $0) < ($1 == Words.noTopic ? 1 : 0, $1) }, id: \.self) { topic in
 					VStack(alignment: .leading, spacing: 10) {
 						Text(topic).font(.headline)
@@ -240,8 +241,8 @@ struct Composer: View {
 				let url = link.absoluteString
 				if parent == nil, Paste.youtube(url) != nil {
 					store.open(await store.make(.video, title: "", topic: topic, url: url))
-				} else if parent == nil, let name = Paste.leetcode(url) {
-					store.open(await store.make(.problem, title: name, topic: topic ?? "DSA", url: url))
+				} else if parent == nil, Paste.leetcode(url) != nil {
+					store.open(await store.make(.problem, title: "", topic: topic, url: url))
 				} else {
 					var capture = Capture(kind: .link, text: link.host() ?? url, page: page, stage: stage, url: url)
 					capture.t = t

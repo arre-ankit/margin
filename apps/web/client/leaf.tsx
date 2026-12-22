@@ -13,6 +13,7 @@ import {
 	Source,
 } from "./snippets.tsx";
 import { tableFromTabs } from "./rich.ts";
+import { day, resultOf } from "./problems.ts";
 import { WORDS } from "./words.ts";
 
 /** A picture that opens full size, since diagrams are rarely readable small. */
@@ -149,6 +150,11 @@ export function Leaf({
 				)}
 			</div>
 			<div className="kept">
+				{e.meta.result && (
+					<p className="try">
+						<strong>{resultOf(e.meta.result)?.label}</strong> <small>{day(e.created_at)}</small>
+					</p>
+				)}
 				{editing && !beside ? editor : kept}
 				{e.meta.source && <Source {...e.meta.source} />}
 			</div>

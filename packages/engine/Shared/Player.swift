@@ -157,7 +157,7 @@ extension Entry {
 		let n = Store.shared.noteCount(id)
 		return [
 			meta.author ?? Kind.of(kind).one, meta.length.map(clock), kind == "video" ? Words.watch.first { $0.id == watch }?.label : nil,
-			topic, n > 0 ? (n == 1 ? "1 note" : "\(n) notes") : nil,
+			meta.difficulty, kind == "problem" ? againText : nil, topic, n > 0 ? (n == 1 ? "1 note" : "\(n) notes") : nil,
 		].compactMap { $0 }.joined(separator: " · ")
 	}
 }

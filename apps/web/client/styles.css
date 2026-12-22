@@ -964,6 +964,65 @@ dialog form {
 .outline .sheet {
 	margin: 16px 0 56px;
 }
+/* Problems */
+.example {
+	margin: 0;
+	padding: 14px 16px;
+	border-radius: var(--r);
+	background: var(--sunk);
+	font: 14px/1.6 var(--mono);
+	white-space: pre;
+	overflow-x: auto;
+}
+.trick,
+.covered {
+	font: 500 22px/1.4 var(--book);
+	overflow-wrap: anywhere;
+}
+.covered {
+	width: 100%;
+	padding: 18px;
+	border-radius: var(--r);
+	background: var(--sunk);
+	color: var(--soft);
+	font-size: 17px;
+}
+.trick-actions {
+	margin-top: 4px;
+}
+.trick-actions button {
+	color: var(--soft);
+	padding: 0 8px;
+}
+.results > span {
+	color: var(--soft);
+	font-size: 14px;
+}
+.results button {
+	border: 1px solid var(--line);
+}
+/* Room for the buttons that hang under each note. */
+.stage-block > .leaf {
+	margin-bottom: 42px;
+}
+.try small {
+	margin-left: 6px;
+	color: var(--soft);
+	font-size: 13px;
+}
+.try:not(:last-child) {
+	margin-bottom: 8px;
+}
+.byline > .patterns {
+	white-space: normal;
+}
+button.text {
+	padding: 0;
+	min-height: 0;
+	color: inherit;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
 .segmented.watch {
 	margin: 14px 0;
 	flex-wrap: wrap;
@@ -1364,13 +1423,15 @@ blockquote.rich .md :is(h1, h2, h3, h4) {
 	.notes > .connections,
 	.notes > section > h2,
 	.notes > section > .composer,
-	.notes > section > .drawpad {
+	.notes > section > .drawpad,
+	.notes > section > .inset {
 		margin-left: 72px;
 	}
 }
 @container notes (min-width: 861px) {
 	.notes > section > .composer,
-	.notes > section > .drawpad {
+	.notes > section > .drawpad,
+	.notes > section > .inset {
 		margin-right: 288px;
 	}
 }
@@ -1387,7 +1448,8 @@ blockquote.rich .md :is(h1, h2, h3, h4) {
 	.notes > .connections,
 	.notes > section > h2,
 	.notes > section > .composer,
-	.notes > section > .drawpad {
+	.notes > section > .drawpad,
+	.notes > section > .inset {
 		margin-left: 56px;
 	}
 	.own {
@@ -1400,7 +1462,7 @@ blockquote.rich .md :is(h1, h2, h3, h4) {
 }
 @container notes (max-width: 520px) {
 	.notes > :is(.heading, .chapters, .turn, .connections),
-	.notes > section > :is(h2, .composer, .drawpad) {
+	.notes > section > :is(h2, .composer, .drawpad, .inset) {
 		margin-left: 0;
 	}
 	.leaf {

@@ -27,6 +27,21 @@ final class ShareController: UIViewController {
 	}
 }
 
+/// Things that get their own page, instead of a link on another one.
+enum Shared {
+	case video(String), problem(String)
+	init?(_ text: String) {
+		if let id = Paste.youtube(text) { self = .video(id) } else if let slug = Paste.leetcode(text) { self = .problem(slug) } else { return nil }
+	}
+	var kind: String { if case .video = self { "video" } else { "problem" } }
+	func isAbout(_ e: Entry) -> Bool {
+		switch self {
+		case .video(let id): e.kind == "video" && e.meta.youtube == id
+		case .problem(let slug): e.leetcode == slug
+		}
+	}
+}
+
 struct ShareView: View {
 	let providers: [NSItemProvider]
 	let title: String?
@@ -38,12 +53,12 @@ struct ShareView: View {
 	@State private var own = ""
 	@State private var busy = false
 	@State private var trouble = ""
-	/// Set when a YouTube video is being shared. It gets its own page instead of a link on another one.
-	@State private var video: String?
+	@State private var shared: Shared?
 	@State private var starts: Double?
-	@State private var details: API.Video?
+	/// The new page this makes, once it has been looked up.
+	@State private var made: Capture?
 	@State private var looking = false
-	/// The page this video already has.
+	/// The page this already has.
 	@State private var known: Entry?
 	@State private var library: [Entry] = []
 	@State private var topics: [String] = []
@@ -52,9 +67,9 @@ struct ShareView: View {
 	var body: some View {
 		NavigationStack {
 			Form {
-				Section { if let video { card(video) } else { preview } }
-				Section { TextField(video != nil && known == nil ? Words.whySave : Words.ownWords, text: $own, axis: .vertical).lineLimit(2...6) }
-				if video != nil {
+				Section { if let shared { card(shared) } else { preview } }
+				Section { TextField(shared != nil && known == nil ? Words.whySave : Words.ownWords, text: $own, axis: .vertical).lineLimit(2...6) }
+				if shared != nil {
 					if known == nil {
 						Section(Words.topic) {
 							HStack {
@@ -97,17 +112,17 @@ struct ShareView: View {
 			let link = read.lazy.compactMap { item -> String? in
 				switch item {
 				case .link(let url, _): url.absoluteString
-				// The YouTube app may send the address among other words.
+				// Apps like YouTube may send the address among other words.
 				case .words(let text, _): text.count < 400 ? text : nil
 				case .picture: nil
 				}
-			}.first { Paste.youtube($0) != nil }
-			if let link, let id = Paste.youtube(link) {
-				video = id
+			}.first { Shared($0) != nil }
+			if let link, let found = Shared(link) {
+				shared = found
 				starts = Paste.start(link)
-				self.known = library.first { $0.kind == "video" && $0.meta.youtube == id }
+				self.known = library.first(where: found.isAbout)
 				items = read
-				if self.known == nil { await look(id) }
+				if self.known == nil { await look(found) }
 			} else {
 				items = read
 			}
@@ -116,22 +131,36 @@ struct ShareView: View {
 	/// Some apps give the address again instead of a title.
 	private var given: String? { title.flatMap { $0.contains("://") ? nil : $0 } }
 	private var mine: String { own.trimmingCharacters(in: .whitespacesAndNewlines) }
-	private func look(_ id: String) async {
+	private func look(_ it: Shared) async {
 		looking = true
-		details = await API(base: Profile.server, passcode: { Passcode.read() }).video(id)
-		looking = false
-		if topic.isEmpty, let details { topic = Videos.topic(title: details.title, author: details.author, in: library, topics: topics) ?? "" }
+		let api = API(base: Profile.server, passcode: { Passcode.read() })
+		// It may have been saved from another device, or from here just before, since the app last synced.
+		async let shelf = try? api.shelf(it.kind)
+		defer { looking = false }
+		switch it {
+		case .video(let id):
+			let details = await api.video(id)
+			made = .video(id, title: details == nil ? given : nil, details: details)
+			if topic.isEmpty, let details { topic = Videos.topic(title: details.title, author: details.author, in: library, topics: topics) ?? "" }
+		case .problem(let slug):
+			made = .problem(slug, details: await api.problem(slug))
+			if topic.isEmpty { topic = made?.made?.topic ?? "" }
+		}
+		if let there = await shelf?.first(where: it.isAbout) { known = there }
 	}
-	private func card(_ id: String) -> some View {
-		let length = known?.meta.length ?? details?.length
-		let chapters = (known?.meta.chapters ?? details?.chapters)?.count ?? 0
-		let name = [known?.title, details?.title, given].compactMap { $0 }.first { !$0.isEmpty }
-		let about = [known?.meta.author ?? details?.author, length.map(clock), chapters > 0 ? "\(chapters) chapters" : nil].compactMap { $0 }
+	private func card(_ it: Shared) -> some View {
+		let e = known ?? made?.made
+		let chapters = e?.meta.chapters?.count ?? 0
+		let about = [
+			e?.meta.author, e?.meta.length.map(clock), chapters > 0 ? "\(chapters) chapters" : nil, e?.meta.number, e?.meta.difficulty,
+		].compactMap { $0 }
 		return HStack(alignment: .top, spacing: 14) {
-			AsyncImage(url: URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")) { $0.resizable().aspectRatio(contentMode: .fill) } placeholder: { Look.sunk }
-				.frame(width: 120, height: 68).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+			if case .video(let id) = it {
+				AsyncImage(url: URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")) { $0.resizable().aspectRatio(contentMode: .fill) } placeholder: { Look.sunk }
+					.frame(width: 120, height: 68).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+			}
 			VStack(alignment: .leading, spacing: 4) {
-				Text(name ?? (looking ? Words.searching : "YouTube video")).font(Look.book(17)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+				Text(e?.name ?? (looking ? Words.searching : given ?? "")).font(Look.book(17)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
 				if !about.isEmpty { Text(about.joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary) }
 				if known != nil { Label("\(Words.alreadySaved). Add a note to it.", systemImage: "checkmark.circle").font(.footnote).foregroundStyle(.secondary) }
 			}
@@ -161,12 +190,17 @@ struct ShareView: View {
 		Task {
 			do {
 				let outbox = try Outbox(folder: Profile.outbox)
-				if let video {
+				if let shared {
+					// Saved right away: give the lookup a moment, so this can't become a second page.
+					for _ in 0..<40 where looking { try? await Task.sleep(for: .milliseconds(100)) }
 					var target = known.map { Page(id: $0.id, title: $0.name) }
 					if target == nil {
-						let made = Capture.video(video, title: details == nil ? given : nil, topic: topic, details: details)
-						try await outbox.add(made)
-						target = Page(id: made.id, title: made.entry.title)
+						// Saved before the lookup finished: Margin fills the details in later.
+						var new: Capture = made ?? { switch shared { case .video(let id): .video(id, title: given, details: nil); case .problem(let slug): .problem(slug, details: nil) } }()
+						let topic = topic.trimmingCharacters(in: .whitespaces)
+						new.made?.topic = topic.isEmpty ? nil : topic
+						try await outbox.add(new)
+						target = Page(id: new.id, title: new.entry.title)
 					}
 					if !mine.isEmpty {
 						var note = Capture(kind: .text, text: mine, page: target)

@@ -17,6 +17,8 @@ public struct Capture: Codable, Equatable, Sendable {
 	public var rich: Bool?
 	/// How far into a video this was saved, in seconds.
 	public var t: Double?
+	/// How a try at a problem went.
+	public var result: String?
 	/// What you added about it while saving.
 	public var own: String?
 
@@ -50,6 +52,26 @@ public struct Capture: Codable, Equatable, Sendable {
 				id: UUID().uuidString.lowercased(), kind: "video", topic: topic?.isEmpty == false ? topic : nil,
 				// Margin knows this name, and replaces it once it has looked the video up.
 				title: [title, details?.title].compactMap { $0 }.first { !$0.isEmpty } ?? "YouTube video", meta: meta, pending: true))
+	}
+	/// A new page for a LeetCode problem.
+	public static func problem(_ slug: String, topic: String? = nil, details: API.Problem?) -> Capture {
+		var meta = Meta()
+		meta.leetcode = slug
+		meta.url = "https://leetcode.com/problems/\(slug)/"
+		meta.number = details?.number
+		meta.difficulty = details?.difficulty
+		meta.patterns = details?.patterns
+		meta.example = details?.example
+		let topic = topic?.trimmingCharacters(in: .whitespaces) ?? ""
+		return Capture(
+			page: Entry(
+				id: UUID().uuidString.lowercased(), kind: "problem", topic: topic.isEmpty ? "DSA" : topic,
+				// Without a title, Margin fills in the real one once it has looked the problem up.
+				title: details?.title ?? Self.title(slug), meta: meta, pending: true))
+	}
+	/// The name an address suggests: "Two Sum". Margin's server makes the same one, and knows to replace it.
+	static func title(_ slug: String) -> String {
+		slug.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
 	}
 	public init(page entry: Entry) {
 		id = entry.id
@@ -95,6 +117,7 @@ public struct Capture: Codable, Equatable, Sendable {
 		meta.url = url
 		meta.rich = rich
 		meta.t = t
+		meta.result = result
 		if kind == .code { meta.language = language ?? "Other" }
 		// A highlight is someone else's words, so it goes in `extra`; `body` is for your own.
 		return Entry(

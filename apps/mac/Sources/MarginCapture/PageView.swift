@@ -11,6 +11,8 @@ struct PageView: View {
 	@State private var editing = false
 	@State private var deleting = false
 	@State private var chapter = ""
+	/// You asked to see the notes, though it is time to solve this again.
+	@State private var shown = false
 	@State private var dropping = false
 	@State private var playback = Playback()
 
@@ -107,13 +109,15 @@ struct PageView: View {
 		let inset: CGFloat = wide ? LeafView.margin : 0
 		let beside: CGFloat = wide ? LeafView.beside : 0
 		if e.kind == "problem" {
-			ForEach(Words.stages, id: \.id) { s in
+			ProblemTop(e: e).padding(.leading, inset).padding(.trailing, beside)
+			if testing(e) {
 				VStack(alignment: .leading, spacing: 16) {
-					Text(s.label).font(.headline).padding(.leading, inset)
-					ForEach(notes.filter { ($0.meta.stage ?? "notes") == s.id }.reversed()) { LeafView(e: $0, wide: wide) }
-					Composer(parent: e, prompt: s.hint, stage: s.id, startsAsCode: s.code).card()
-						.padding(.leading, inset).padding(.trailing, beside)
+					HiddenNotes { shown = true }
+					TryBox(parent: e).padding(14).card()
 				}
+				.padding(.leading, inset).padding(.trailing, beside)
+			} else {
+				stages(e, notes, wide)
 			}
 		} else if e.kind == "video" {
 			// While a video plays you write as you go, so writing comes first here.
@@ -132,6 +136,26 @@ struct PageView: View {
 				ForEach(inOrder(notes, e.kind)) { LeafView(e: $0, wide: wide) }
 				Composer(parent: e).card()
 					.padding(.leading, inset).padding(.trailing, beside)
+			}
+		}
+	}
+
+	private func testing(_ e: Entry) -> Bool { !shown && store.focus == nil && store.isDue(e) }
+	private func stages(_ e: Entry, _ notes: [Entry], _ wide: Bool) -> some View {
+		let inset: CGFloat = wide ? LeafView.margin : 0
+		let beside: CGFloat = wide ? LeafView.beside : 0
+		return ForEach(Words.stages, id: \.id) { s in
+			VStack(alignment: .leading, spacing: 16) {
+				Text(s.label).font(.headline).padding(.leading, inset)
+				ForEach(notes.filter { ($0.meta.stage ?? "notes") == s.id }.reversed()) { LeafView(e: $0, wide: wide) }
+				Group {
+					if s.id == Problems.stage {
+						TryBox(parent: e).padding(14)
+					} else {
+						Composer(parent: e, prompt: s.hint, stage: s.id, startsAsCode: s.code)
+					}
+				}
+				.card().padding(.leading, inset).padding(.trailing, beside)
 			}
 		}
 	}
@@ -204,6 +228,7 @@ struct PageView: View {
 			}
 			.font(.system(size: 13))
 			if e.kind == "video" { WatchPicker(e: e) }
+			if e.kind == "problem" { ProblemFacts(e: e, testing: testing(e)).font(.system(size: 13)) }
 			if live {
 				Text(
 					"Select text in any app and press \(store.shortcuts[.text]?.label ?? ""), or \(store.shortcuts[.shot]?.label ?? "") for a screenshot."
@@ -397,6 +422,7 @@ struct LeafView: View {
 
 	@ViewBuilder private var middle: some View {
 		VStack(alignment: .leading, spacing: 10) {
+			TryLabel(e: e)
 			if type == "quote", let shape = e.shape {
 				RichText(shape, size: 18, serif: true)
 			} else if type == "quote" {
@@ -405,6 +431,8 @@ struct LeafView: View {
 					.fixedSize(horizontal: false, vertical: true).frame(maxWidth: 620, alignment: .leading)
 			} else if isOwn && editing {
 				editor
+			} else if e.isBareTry {
+				EmptyView()
 			} else if type == "text" {
 				RichText(e.body, size: 16).frame(maxWidth: 620, alignment: .leading)
 			} else {
@@ -500,6 +528,7 @@ struct SnippetCard: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 10) {
+			TryLabel(e: e)
 			main
 			if editing {
 				TextField(Words.ownWords, text: $draft, axis: .vertical).lineLimit(3...16).textFieldStyle(.roundedBorder)

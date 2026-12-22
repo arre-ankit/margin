@@ -195,6 +195,7 @@ final class Store: ObservableObject {
 		cover: Int? = nil, chapters: [String] = []
 	) async -> Entry {
 		if kind == .video, let url, let id = Paste.youtube(url) { return await video(id, topic: topic) }
+		if kind == .problem, let url, let slug = Paste.leetcode(url) { return await leetcode(slug, topic: topic) }
 		var meta = Meta()
 		meta.url = url
 		meta.author = author
@@ -221,11 +222,17 @@ final class Store: ObservableObject {
 		return made
 	}
 
-	/// The same video twice would split its notes over two pages, so this gives back the one you have.
+	/// The same video or problem twice would split its notes over two pages, so this gives back the one you have.
 	private func video(_ id: String, topic: String?) async -> Entry {
-		func known() -> Entry? { pages(Kind.video.id).first { $0.meta.youtube == id } }
+		await once({ $0.meta.youtube == id }) { .video(id, topic: topic, details: await api.video(id)) }
+	}
+	private func leetcode(_ slug: String, topic: String?) async -> Entry {
+		await once({ $0.leetcode == slug }) { .problem(slug, topic: topic, details: await api.problem(slug)) }
+	}
+	private func once(_ same: (Entry) -> Bool, _ make: () async -> Capture) async -> Entry {
+		func known() -> Entry? { entries.first { ($0.kind == "video" || $0.kind == "problem") && same($0) } }
 		if let known = known() { return known }
-		let made = Capture.video(id, topic: topic, details: await api.video(id))
+		let made = await make()
 		if let known = known() { return known }
 		do { try await outbox.add(made) } catch { problem = error.localizedDescription }
 		await show()

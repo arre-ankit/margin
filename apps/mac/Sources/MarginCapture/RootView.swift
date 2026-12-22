@@ -280,11 +280,11 @@ struct NewPageSheet: View {
 		let url = Paste.link(text)?.absoluteString
 		let title: String
 		if kind == .problem, url != nil {
-			guard let found = Paste.leetcode(text) else {
+			if Paste.leetcode(text) == nil {
 				error = Words.notLeetCode
 				return
 			}
-			title = found
+			title = ""
 		} else {
 			title = kind == .video ? "" : text
 		}

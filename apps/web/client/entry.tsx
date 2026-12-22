@@ -14,6 +14,7 @@ import {
 import type { Anchor, Entry, EntryPage, Mark } from "./api.ts";
 import { Leaf } from "./leaf.tsx";
 import { A, go } from "./router.tsx";
+import { againAt, day, isDue } from "./problems.ts";
 import { STAGES, WATCH, watchOf, WORDS } from "./words.ts";
 import {
 	Composer,
@@ -44,6 +45,8 @@ export function EntryView({
 	const [wide, setWide] = useState(false);
 	const [target, setTarget] = useState<{ anchor: Anchor; id?: string; key: number } | null>(null);
 	const [focus, setFocus] = useState(note);
+	/** The problem whose notes you asked to see, though it is time to solve it again. */
+	const [shown, setShown] = useState("");
 	const seek = useRef<(t: number) => void>(undefined);
 	const now = useRef<() => number>(() => 0);
 
@@ -150,6 +153,7 @@ export function EntryView({
 	) : null;
 
 	const isVideo = entry.kind === "video";
+	const testing = entry.kind === "problem" && isDue(entry.tries) && shown !== id && !focus;
 	const inOrder = [...snippets].sort(
 		(a, b) =>
 			(isVideo
@@ -177,6 +181,7 @@ export function EntryView({
 					entry={entry}
 					trail={trail}
 					count={snippets.length}
+					testing={testing}
 					ownPdf={Boolean(own)}
 					reading={showPdf}
 					onRead={pdf && entry.kind !== "book" ? () => setReading(!reading) : undefined}
@@ -189,16 +194,28 @@ export function EntryView({
 						onRead={() => setReading(!reading)}
 					/>
 				)}
+				{entry.kind === "problem" && <ProblemTop key={id} entry={entry} />}
 				{entry.kind === "problem" ? (
-					STAGES.map((stage) => (
+					STAGES.filter((stage) => !testing || stage.id === "first").map((stage) => (
 						<section key={stage.id} className="stage-block">
-							<h2>{stage.label}</h2>
-							{snippets.filter((s) => (s.meta.stage ?? "notes") === stage.id).map(card)}
+							<h2>{testing ? WORDS.timeAgain : stage.label}</h2>
+							{testing && (
+								<p className="muted inset">
+									{WORDS.hiddenNotes}{" "}
+									<button type="button" className="text" onClick={() => setShown(id)}>
+										{WORDS.showNotes}
+									</button>
+								</p>
+							)}
+							{(testing ? [] : snippets)
+								.filter((s) => (s.meta.stage ?? "notes") === stage.id)
+								.map(card)}
 							<Composer
 								parentId={id}
 								start={stage.code ? "code" : "text"}
 								placeholder={stage.hint}
 								meta={() => ({ stage: stage.id })}
+								results={stage.id === "first"}
 							/>
 						</section>
 					))
@@ -260,6 +277,88 @@ function Outline({
 	);
 }
 
+/** An example to go by, and the trick, covered until you ask for it. */
+function ProblemTop({ entry }: { entry: Entry }) {
+	const { trick = "", example } = entry.meta;
+	const [open, setOpen] = useState(false);
+	const [editing, setEditing] = useState(false);
+	const [text, setText] = useState(trick);
+	const [error, setError] = useState("");
+	return (
+		<>
+			{example && (
+				<section className="stage-block">
+					<h2>{WORDS.example}</h2>
+					<pre className="example inset">{example}</pre>
+				</section>
+			)}
+			<section className="stage-block">
+				<h2>{WORDS.trick}</h2>
+				{editing || !trick ? (
+					<form
+						className="row inset"
+						onSubmit={(e) => {
+							e.preventDefault();
+							patch(entry.id, { meta: { trick: text.trim() } }).then(
+								() => {
+									setEditing(false);
+									setOpen(true);
+								},
+								(x: Error) => setError(x.message),
+							);
+						}}
+					>
+						<input
+							className="grow"
+							aria-label={WORDS.trick}
+							placeholder={WORDS.trickHint}
+							maxLength={300}
+							autoFocus={editing}
+							value={text}
+							onChange={(e) => setText(e.target.value)}
+						/>
+						{text.trim() !== trick && (
+							<button type="submit" className="primary">
+								{WORDS.save}
+							</button>
+						)}
+						{editing && (
+							<button type="button" onClick={() => setEditing(false)}>
+								{WORDS.cancel}
+							</button>
+						)}
+					</form>
+				) : open ? (
+					<>
+						<p className="trick inset">{trick}</p>
+						<div className="row trick-actions inset">
+							<button type="button" onClick={() => setOpen(false)}>
+								{WORDS.hideTrick}
+							</button>
+							<button
+								type="button"
+								onClick={() => {
+									setText(trick);
+									setEditing(true);
+								}}
+							>
+								{WORDS.edit}
+							</button>
+						</div>
+					</>
+				) : (
+					<div className="inset">
+						<button type="button" className="covered" onClick={() => setOpen(true)}>
+							{WORDS.showTrick}
+						</button>
+					</div>
+				)}
+				{error && <p className="error">{error}</p>}
+			</section>
+		</>
+	);
+}
+
 /** The chapters either side, so you can keep going without returning to the book. */
 function Turn({ book, here }: { book: string; here: string }) {
 	const { data } = useApi<Entry[]>(`/entries?parent=${book}&kind=chapter`);
@@ -284,6 +383,7 @@ function Heading({
 	entry,
 	trail,
 	count,
+	testing,
 	ownPdf,
 	reading,
 	onRead,
@@ -291,6 +391,7 @@ function Heading({
 	entry: Entry;
 	trail: Array<Entry>;
 	count: number;
+	testing: boolean;
 	ownPdf: boolean;
 	reading: boolean;
 	onRead: (() => void) | undefined;
@@ -299,6 +400,7 @@ function Heading({
 	const [error, setError] = useState("");
 	const topics = useApi<Array<{ name: string }>>(editing ? "/topics" : null);
 	const top = !entry.parent_id;
+	const again = againAt(entry.tries ?? []);
 	return (
 		<header className="heading">
 			<p className="trail">
@@ -376,6 +478,17 @@ function Heading({
 						{entry.meta.author && <span>{entry.meta.author}</span>}
 						{entry.meta.length && <span>{clock(entry.meta.length)}</span>}
 						{entry.meta.published && <span>{entry.meta.published.slice(0, 4)}</span>}
+						{entry.meta.number && <span>{entry.meta.number}</span>}
+						{entry.meta.difficulty && <span>{entry.meta.difficulty}</span>}
+						{/* The patterns give the answer away, so they stay out of sight while you test yourself. */}
+						{!testing && entry.meta.patterns && (
+							<span className="patterns">{entry.meta.patterns.join(", ")}</span>
+						)}
+						{again && !isDue(entry.tries) && (
+							<span>
+								{WORDS.solveAgain} {day(again)}
+							</span>
+						)}
 						{entry.meta.url && /^https?:/.test(entry.meta.url) && (
 							<a href={entry.meta.url} target="_blank" rel="noreferrer">
 								Open original ↗

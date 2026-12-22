@@ -26,4 +26,5 @@ export type EntryRow = {
 	grand_title?: string | null;
 	links?: number;
 	snippets?: number;
+	tries?: string | null;
 };

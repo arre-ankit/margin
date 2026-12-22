@@ -105,6 +105,11 @@ public actor API {
 		return (all, try await names)
 	}
 
+	/// Every video, or every problem.
+	public func shelf(_ kind: String) async throws -> [Entry] {
+		try await JSONDecoder().decode([Loose].self, from: send("/entries?kind=\(kind)")).compactMap(\.entry)
+	}
+
 	public func edit(_ id: String, _ fields: [String: Any]) async throws {
 		_ = try await send("/entries/\(id)", "PATCH", body: JSONSerialization.data(withJSONObject: fields))
 	}
@@ -182,5 +187,16 @@ public actor API {
 		guard let data = try? await send("/youtube/\(id)"), let v = try? JSONDecoder().decode(Video.self, from: data), !v.title.isEmpty
 		else { return nil }
 		return v
+	}
+
+	public struct Problem: Decodable, Sendable {
+		public let title: String
+		public let number: String?, difficulty: String?, patterns: [String]?, example: String?
+	}
+	/// The same for a LeetCode problem.
+	public func problem(_ slug: String) async -> Problem? {
+		guard let data = try? await send("/leetcode/\(slug)"), let p = try? JSONDecoder().decode(Problem.self, from: data), !p.title.isEmpty
+		else { return nil }
+		return p
 	}
 }

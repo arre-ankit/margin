@@ -45,6 +45,16 @@ public struct Meta: Codable, Hashable, Sendable {
 	public var chapters: [VideoMark]?
 	/// "to", "watching" or "done". Nothing means it's still to watch.
 	public var watch: String?
+	/// A LeetCode problem's name in its address, and what LeetCode says about it. Its number isn't always digits.
+	public var leetcode: String?
+	public var number: String?
+	public var difficulty: String?
+	public var patterns: [String]?
+	public var example: String?
+	/// Your one-line reminder of how a problem is solved.
+	public var trick: String?
+	/// How a try at a problem went: "alone", "hint" or "saw".
+	public var result: String?
 	/// Open Library's number for a book's cover.
 	public var cover: Int?
 	public var source: Source?
@@ -117,6 +127,8 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
 	public var shape: String? { meta.rich == true ? extra : Rich.table(tabs: extra) }
 	public var isSnippet: Bool { kind == "snippet" }
 	public var watch: String { meta.watch ?? "to" }
+	/// The LeetCode problem this page is about. Pages from before Margin looked them up only have the address.
+	public var leetcode: String? { kind == "problem" ? meta.leetcode ?? meta.url.flatMap(Paste.leetcode) : nil }
 	public func file(_ role: String) -> String? { files.first { $0.role == role }?.id }
 	public var name: String {
 		if !title.isEmpty { return title }
@@ -128,6 +140,7 @@ public struct Entry: Codable, Identifiable, Hashable, Sendable {
 			.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
 			.trimmingCharacters(in: CharacterSet(charactersIn: "#*>_ ·"))
 		if !text.isEmpty { return String(text.prefix(90)) }
+		if meta.result != nil { return "Try" }
 		switch meta.type {
 		case "image": return "Picture"
 		case "ink", "drawing": return "Drawing"
@@ -209,6 +222,27 @@ public enum Videos {
 	}
 }
 
+public enum Problems {
+	/// The part of a problem's page that holds its tries.
+	public static let stage = "first"
+	/// The day to solve a problem again, or nothing before the first try. Going the same way on several days in a row
+	/// moves along that result's days; anything else starts over. The website has the same rule in problems.ts.
+	public static func again(_ tries: [Entry], days: [String: [Int]], calendar: Calendar = .current) -> Date? {
+		var last: Entry?
+		var step = 0
+		for t in tries.sorted(by: { $0.created_at < $1.created_at }) where days[t.meta.result ?? ""]?.isEmpty == false {
+			if let last, last.meta.result == t.meta.result {
+				if !calendar.isDate(last.date, inSameDayAs: t.date) { step += 1 }
+			} else {
+				step = 0
+			}
+			last = t
+		}
+		guard let last, let all = days[last.meta.result ?? ""] else { return nil }
+		return calendar.date(byAdding: .day, value: all[min(step, all.count - 1)], to: calendar.startOfDay(for: last.date))
+	}
+}
+
 public enum Paste {
 	/// One chapter per line. Copes with a contents page pasted straight from a shop or a PDF.
 	public static func chapters(_ text: String) -> [String] {
@@ -236,8 +270,9 @@ public enum Paste {
 		total += Double(digits) ?? 0
 		return total > 0 ? total : nil
 	}
+	/// "two-sum" from a LeetCode problem's address.
 	public static func leetcode(_ text: String) -> String? {
-		match(text, #"leetcode\.com/problems/([\w-]+)"#)?.split(separator: "-").map(\.capitalized).joined(separator: " ")
+		match(text, #"(?i)leetcode\.com/(?:contest/[\w-]+/)?problems/([\w-]+)"#)?.lowercased()
 	}
 	public static func link(_ text: String) -> URL? {
 		let text = text.trimmingCharacters(in: .whitespacesAndNewlines)

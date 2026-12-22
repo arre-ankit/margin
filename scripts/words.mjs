@@ -8,7 +8,7 @@ export const SWIFT = join(ROOT, "packages/engine/Shared/Words.swift");
 const text = (s) => JSON.stringify(s);
 
 export function swift() {
-	const { kinds, stages, watch, words } = JSON.parse(
+	const { kinds, stages, watch, results, words } = JSON.parse(
 		readFileSync(join(ROOT, "packages/words/words.json"), "utf8"),
 	);
 	return `// Made from packages/words/words.json by \`npm run words\`. Change the words there, not here.
@@ -23,6 +23,9 @@ ${stages.map((s) => `\t\t(${text(s.id)}, ${text(s.label)}, ${text(s.hint)}, ${s.
 	]
 	static let watch: [(id: String, label: String)] = [
 ${watch.map((w) => `\t\t(${text(w.id)}, ${text(w.label)}),`).join("\n")}
+	]
+	static let results: [(id: String, label: String, days: [Int])] = [
+${results.map((r) => `\t\t(${text(r.id)}, ${text(r.label)}, [${r.days.join(", ")}]),`).join("\n")}
 	]
 ${Object.entries(words)
 	.map(([id, w]) => `\tstatic let \`${id}\` = ${text(w)}`)

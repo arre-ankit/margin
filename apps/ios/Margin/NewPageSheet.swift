@@ -120,9 +120,9 @@ struct NewPageSheet: View {
 		if kind == .video && Paste.youtube(text) == nil { return error = Words.notYouTube }
 		let url = Paste.link(text)?.absoluteString
 		var title = kind == .video ? "" : text
-		if kind == .problem, url != nil {
-			guard let found = Paste.leetcode(text) else { return error = Words.notLeetCode }
-			title = found
+		if kind == .problem && url != nil {
+			if Paste.leetcode(text) == nil { return error = Words.notLeetCode }
+			title = ""
 		}
 		busy = true
 		Task {

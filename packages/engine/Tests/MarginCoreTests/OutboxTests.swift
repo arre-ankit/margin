@@ -183,7 +183,9 @@ final class OutboxTests: XCTestCase {
 
 	func testPastedLinks() {
 		XCTAssertEqual(Paste.youtube("https://www.youtube.com/watch?t=3&v=aqz-KE-bpKQ"), "aqz-KE-bpKQ")
-		XCTAssertEqual(Paste.leetcode("https://leetcode.com/problems/two-sum/"), "Two Sum")
+		XCTAssertEqual(Paste.leetcode("https://leetcode.com/problems/two-sum/"), "two-sum")
+		XCTAssertEqual(Paste.leetcode("Look: https://leetcode.com/contest/weekly-1/problems/Two-Sum/?a=1"), "two-sum")
+		XCTAssertNil(Paste.leetcode("https://leetcode.com/problemset/"))
 		XCTAssertNil(Paste.link("see https://example.com"))
 	}
 
@@ -213,6 +215,42 @@ final class OutboxTests: XCTestCase {
 		XCTAssertEqual(Videos.topic(title: "Anything", author: "3Blue1Brown", in: [before], topics: topics), "Maths")
 		XCTAssertEqual(Videos.topic(title: "Intro to machine learning", author: "X", in: [before], topics: topics), "Machine learning")
 		XCTAssertNil(Videos.topic(title: "Cooking rice", author: "", in: [before], topics: topics))
+	}
+
+	func testAProblemsPage() {
+		let bare = Capture.problem("lru-cache", topic: " ", details: nil).entry
+		XCTAssertEqual(bare.title, "Lru Cache")
+		XCTAssertEqual(bare.topic, "DSA")
+		XCTAssertEqual(bare.leetcode, "lru-cache")
+		// Saved by an older version, which only kept the address.
+		var meta = Meta()
+		meta.url = "https://leetcode.com/problems/lru-cache/description/"
+		XCTAssertEqual(Entry(id: "p", kind: "problem", meta: meta).leetcode, "lru-cache")
+	}
+
+	/// The website's problems.test.ts checks the same days.
+	func testAProblemComesBackLaterEachTimeYouSolveItAlone() {
+		let calendar = Calendar.current
+		func on(_ day: Int, _ hour: Int = 9) -> Date { calendar.date(from: DateComponents(year: 2027, month: 1, day: day, hour: hour))! }
+		func again(_ tries: (Date, String)...) -> DateComponents? {
+			let notes = tries.map { date, result in
+				var meta = Meta()
+				meta.result = result
+				return Entry(id: UUID().uuidString, kind: "snippet", meta: meta, date: date)
+			}
+			return Problems.again(notes, days: ["alone": [3, 7, 30], "hint": [2], "saw": [1]]).map {
+				calendar.dateComponents([.month, .day, .hour], from: $0)
+			}
+		}
+		func day(_ month: Int, _ day: Int) -> DateComponents { DateComponents(month: month, day: day, hour: 0) }
+		XCTAssertNil(again())
+		XCTAssertEqual(again((on(1), "saw")), day(1, 2))
+		XCTAssertEqual(again((on(1), "hint")), day(1, 3))
+		XCTAssertEqual(again((on(1), "alone")), day(1, 4))
+		XCTAssertEqual(again((on(4), "alone"), (on(1), "alone")), day(1, 11))
+		XCTAssertEqual(again((on(1), "alone"), (on(4), "alone"), (on(11), "alone")), day(2, 10))
+		XCTAssertEqual(again((on(1), "alone"), (on(1, 20), "alone")), day(1, 4))
+		XCTAssertEqual(again((on(1), "alone"), (on(4), "saw"), (on(5), "alone")), day(1, 8))
 	}
 
 	func testCleaning() {

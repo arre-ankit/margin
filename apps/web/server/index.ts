@@ -13,6 +13,7 @@ import {
 	openWithPasskey,
 	removePasskey,
 } from "./passkeys.ts";
+import { fillProblem, findProblem, isSlug } from "./problems.ts";
 import { destroy, discard, emptyOld, KEEP_DAYS, listTrash, restore } from "./trash.ts";
 import type { Bindings, EntryRow } from "./types.ts";
 import { fillVideo, findVideo, isVideoId } from "./videos.ts";
@@ -36,11 +37,15 @@ const SELECT = `SELECT e.*, p.title AS parent_title, p.kind AS parent_kind, g.ti
 	(SELECT count(*) FROM live s WHERE s.kind = 'snippet' AND (s.parent_id = e.id
 		OR s.parent_id IN (SELECT id FROM live c WHERE c.parent_id = e.id AND c.kind = 'chapter'))) AS snippets,
 	(SELECT json_group_array(json_object('id', f.id, 'role', f.role, 'name', f.name, 'mime', f.mime, 'size', f.size))
-		FROM files f WHERE f.entry_id = e.id) AS files
+		FROM files f WHERE f.entry_id = e.id) AS files,
+	CASE WHEN e.kind = 'problem' THEN (SELECT json_group_array(json_array(s.created_at, json_extract(s.meta, '$.result')))
+		FROM live s WHERE s.parent_id = e.id AND json_extract(s.meta, '$.result') IS NOT NULL) END AS tries
 	FROM live e LEFT JOIN live p ON p.id = e.parent_id LEFT JOIN live g ON g.id = p.parent_id`;
 
-const shape = (row: EntryRow) => ({
+const shape = ({ tries, ...row }: EntryRow) => ({
 	...row,
+	// When a problem was tried and how it went, so any list can say if it's time to solve it again.
+	...(tries && { tries: JSON.parse(tries) as Array<[at: number, result: string]> }),
 	meta: JSON.parse(row.meta) as object,
 	files: JSON.parse(row.files ?? "[]") as Array<{ id: string; role: string }>,
 });
@@ -212,8 +217,10 @@ app.get("/entries", async (c) => {
 		where.push("e.created_at < ?");
 		args.push(before);
 	}
+	// A shelf shows all of its books, videos or problems. Everything else comes a page at a time.
+	const shelf = ["book", "video", "problem"].includes(c.req.query("kind") ?? "");
 	const { results } = await c.env.DB.prepare(
-		`${SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY e.created_at DESC LIMIT 200`,
+		`${SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY e.created_at DESC LIMIT ${shelf ? 2000 : 200}`,
 	)
 		.bind(...args)
 		.all<EntryRow>();
@@ -228,6 +235,9 @@ app.get("/entries/:id", async (c) => {
 	}
 	if (entry.kind === "video") {
 		c.executionCtx.waitUntil(fillVideo(c.env, id));
+	}
+	if (entry.kind === "problem") {
+		c.executionCtx.waitUntil(fillProblem(c.env, id));
 	}
 	const [trail, children, linked] = await Promise.all([
 		ancestors(c.env, id),
@@ -320,6 +330,9 @@ app.post("/entries", async (c) => {
 	c.executionCtx.waitUntil(index(c.env, id));
 	if (kind === "video") {
 		c.executionCtx.waitUntil(fillVideo(c.env, id));
+	}
+	if (kind === "problem") {
+		c.executionCtx.waitUntil(fillProblem(c.env, id));
 	}
 	return c.json(shape(saved), 201);
 });
@@ -573,6 +586,11 @@ app.get("/books/:key/chapters", async (c) => {
 app.get("/youtube/:id", async (c) => {
 	const id = c.req.param("id");
 	return isVideoId(id) ? c.json(await findVideo(id)) : bad(c, "That isn't a YouTube video.");
+});
+
+app.get("/leetcode/:slug", async (c) => {
+	const slug = c.req.param("slug");
+	return isSlug(slug) ? c.json(await findProblem(slug)) : bad(c, "That isn't a LeetCode problem.");
 });
 
 app.notFound((c) => c.json({ error: "Not found." }, 404));

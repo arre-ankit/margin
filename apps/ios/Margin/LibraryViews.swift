@@ -14,7 +14,7 @@ struct HomeView: View {
 	@State private var limit = 60
 	@State private var creating = false
 	var body: some View {
-		let all = store.entries.filter { $0.kind != "chapter" && (topic == nil || $0.topic == topic) }
+		let all = store.entries.filter { $0.kind != "chapter" && !$0.isBareTry && (topic == nil || $0.topic == topic) }
 		ScrollView {
 			Wall(items: Array(all.prefix(limit)), columns: size == .regular ? 3 : 1).padding(.horizontal, 16).padding(.top, 4)
 			if all.count > limit { Button(Words.showMore) { limit += 60 }.buttonStyle(.glass).padding() }
@@ -63,6 +63,7 @@ struct NoteCard: View {
 	@State private var showing = false
 	var body: some View {
 		VStack(alignment: .leading, spacing: 12) {
+			TryLabel(e: e)
 			if e.meta.type == "quote", let shape = e.shape {
 				RichText(shape, size: 16, serif: true)
 			} else if e.meta.type == "quote" {
@@ -177,11 +178,12 @@ struct ShelfView: View {
 	@State private var only = ""
 	var body: some View {
 		let all = store.pages(kind.id)
-		let groups = Dictionary(grouping: all.filter { only.isEmpty || $0.watch == only }) { $0.topic ?? Words.noTopic }
+		let groups = Dictionary(grouping: all.filter { store.fits($0, only) }) { $0.topic ?? Words.noTopic }
 		let names = groups.keys.sorted { ($0 == Words.noTopic ? 1 : 0, $0) < ($1 == Words.noTopic ? 1 : 0, $1) }
 		ScrollView {
 			VStack(alignment: .leading, spacing: 28) {
 				if kind == .video && !all.isEmpty { WatchFilter(only: $only) }
+				if kind == .problem && !all.isEmpty { ProblemFilter(only: $only) }
 				ForEach(names, id: \.self) { topic in
 					VStack(alignment: .leading, spacing: 12) {
 						Text(topic).font(.headline).padding(.horizontal, 4)
