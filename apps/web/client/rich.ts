@@ -1,3 +1,5 @@
+import { escape, grid } from "./markdown.ts";
+
 /** Keeps the shape of what was copied. The Mac app does the same in Rich.swift, so both agree. */
 const SHAPED = "table,ul,ol,h1,h2,h3,h4,h5,h6,pre,code,strong,b,em,i,blockquote";
 const BLOCK =
@@ -8,12 +10,6 @@ const isLight = (e: Element) => /font-weight:\s*(?:normal|400)/.test(e.getAttrib
 const isWeb = (link: string | null): link is string => /^https?:\/\/\S+$/.test(link ?? "");
 const address = (link: string) => link.replaceAll("(", "%28").replaceAll(")", "%29");
 
-function escape(text: string, cell: boolean): string {
-	const out = text
-		.replaceAll(/[\\`*[\]<]/g, String.raw`\$&`)
-		.replaceAll(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, String.raw`\_`);
-	return cell ? out.replaceAll("|", String.raw`\|`) : out;
-}
 /** "** bold **" isn't bold in Markdown: the marks have to touch the words. */
 function wrap(text: string, mark: string): string {
 	const words = text.trim();
@@ -72,14 +68,6 @@ function inline(nodes: Iterable<Node>, cell: boolean): string {
 			}
 		})
 		.join("");
-}
-
-function grid(rows: string[][]): string {
-	const width = Math.max(...rows.map((r) => r.length));
-	const lines = rows.map(
-		(r) => `| ${[...r, ...Array.from({ length: width - r.length }, () => "")].join(" | ")} |`,
-	);
-	return [lines[0], `|${" --- |".repeat(width)}`, ...lines.slice(1)].join("\n");
 }
 
 function blocks(parent: Element, depth = 0): string[] {
@@ -179,17 +167,4 @@ export function markdownFrom(html: string): string | null {
 			.replaceAll(/\n{3,}/g, "\n\n")
 			.trim() || null
 	);
-}
-
-/** Spreadsheets, and tables copied without formatting, separate their columns with tabs. */
-export function tableFromTabs(text: string): string | null {
-	const rows = text
-		.split(/\r?\n/)
-		.filter((l) => l.trim())
-		.map((l) => l.split("\t").map((c) => escape(c.trim(), true)));
-	const width = rows[0]?.length ?? 0;
-	const even =
-		rows.length >= 2 && width >= 2 && width <= 20 && rows.every((r) => r.length === width);
-	// Indented code has tabs too, but its first column is empty.
-	return even && rows.filter((r) => r[0]).length * 2 > rows.length ? grid(rows) : null;
 }

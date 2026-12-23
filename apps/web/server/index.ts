@@ -14,6 +14,8 @@ import {
 	removePasskey,
 } from "./passkeys.ts";
 import { fillFind, findMeta, knownFind } from "./finds.ts";
+import { canMerge } from "../client/merge.ts";
+import { merge, unmerge } from "./merge.ts";
 import { fillProblem, findProblem, isSlug } from "./problems.ts";
 import { destroy, discard, emptyOld, KEEP_DAYS, listTrash, restore } from "./trash.ts";
 import type { Bindings, EntryRow } from "./types.ts";
@@ -415,6 +417,7 @@ app.patch("/entries/:id", async (c) => {
 	const input = await c.req.json<EntryInput>();
 	const title = typeof input.title === "string" ? input.title.trim().slice(0, 300) : entry.title;
 	const body = typeof input.body === "string" ? input.body : entry.body;
+	const extra = typeof input.extra === "string" ? input.extra : entry.extra;
 	const old = JSON.parse(entry.meta) as { topics?: unknown };
 	const topic = "topic" in input ? cleanTopic(input.topic) : entry.topic;
 	const more = moreTopics((input.meta as typeof old | undefined)?.topics ?? old.topics, topic);
@@ -430,13 +433,13 @@ app.patch("/entries/:id", async (c) => {
 					}),
 				})
 			: entry.meta;
-	if (meta.length + body.length > MAX_META) {
+	if (meta.length + body.length + extra.length > MAX_META) {
 		return bad(c, "That's too large for one note. Split it, or attach it as a file.", 413);
 	}
 	await c.env.DB.prepare(
-		"UPDATE entries SET title = ?, body = ?, meta = ?, updated_at = ? WHERE id = ?",
+		"UPDATE entries SET title = ?, body = ?, extra = ?, meta = ?, updated_at = ? WHERE id = ?",
 	)
-		.bind(title, body, meta, Date.now(), id)
+		.bind(title, body, extra, meta, Date.now(), id)
 		.run();
 	for (const t of more) {
 		await topicSaved(c.env, t);
@@ -450,10 +453,40 @@ app.patch("/entries/:id", async (c) => {
 			.bind(topic, JSON.stringify(await subtree(c.env, id)))
 			.run();
 	}
-	if (title !== entry.title || body !== entry.body) {
+	if (title !== entry.title || body !== entry.body || extra !== entry.extra) {
 		c.executionCtx.waitUntil(index(c.env, id));
 	}
 	return c.json(shape((await getEntry(c.env, id))!));
+});
+
+/** Joins a note with a later one from the same page. The answer names the one that went to the trash. */
+app.post("/entries/:id/merge", async (c) => {
+	const { with: other } = await c.req.json<{ with?: unknown }>();
+	const [a, b] = await getMany(c.env, [c.req.param("id"), String(other)]);
+	if (!a || !b) {
+		return bad(c, "One of these notes no longer exists.", 404);
+	}
+	const [x, y] = [shape(a), shape(b)];
+	if (a.kind !== "snippet" || b.kind !== "snippet" || a.parent_id !== b.parent_id) {
+		return bad(c, "Only notes on the same page can be merged.");
+	}
+	if (!canMerge(x, y)) {
+		return bad(c, "These two can't be one note.");
+	}
+	const done = await merge(c.env, a, b, MAX_META);
+	if (!done) {
+		return bad(c, "Together these are too large for one note.", 413);
+	}
+	c.executionCtx.waitUntil(index(c.env, done.id));
+	return c.json({ ...shape((await getEntry(c.env, done.id))!), gone: done.gone });
+});
+app.post("/entries/:id/unmerge", async (c) => {
+	const id = await unmerge(c.env, c.req.param("id"));
+	if (!id) {
+		return bad(c, "This note changed since. The other one is still in the trash.");
+	}
+	c.executionCtx.waitUntil(index(c.env, id));
+	return c.json({ ok: true, id });
 });
 
 app.delete("/entries/:id", async (c) => {

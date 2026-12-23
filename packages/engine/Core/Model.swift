@@ -64,6 +64,8 @@ public struct Meta: Codable, Hashable, Sendable {
 	/// Open Library's number for a book's cover.
 	public var cover: Int?
 	public var source: Source?
+	/// Where the rest of a merged note came from.
+	public var sources: [Source]?
 	/// A highlight worth remembering above the rest.
 	public var key: Bool?
 	/// The highlight is Markdown, because it was copied with tables, lists or other formatting.

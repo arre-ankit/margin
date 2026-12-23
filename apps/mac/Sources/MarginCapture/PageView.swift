@@ -4,6 +4,7 @@ import SwiftUI
 struct PageView: View {
 	let id: String
 	@ObservedObject private var store = Store.shared
+	@ObservedObject private var merging = Merging.shared
 	@Environment(\.dismiss) private var dismiss
 	@State private var linked: [(entry: Entry, via: String?)] = []
 	@State private var related: [Entry] = []
@@ -46,8 +47,12 @@ struct PageView: View {
 			playback.onPlay = { if let now = store.entry(id), now.watch == "to" { Task { await store.watch(now, "watching") } } }
 			playback.onEnd = { if let now = store.entry(id) { Task { await store.watch(now, "done") } } }
 		}
-		.onDisappear { playback.pause() }
+		.onDisappear {
+			playback.pause()
+			merging.close()
+		}
 		.background(Look.ground)
+		.overlay(alignment: .bottom) { MergeBar().padding(.bottom, 20).animation(.snappy, value: merging.chosen).animation(.snappy, value: merging.gone) }
 		.overlay { if dropping { RoundedRectangle(cornerRadius: 12).stroke(Look.marker, lineWidth: 4).padding(6).allowsHitTesting(false) } }
 		.dropDestination(for: URL.self) { urls, _ in
 			urls.filter(\.isFileURL).forEach { Composer.add(picture: $0, to: Page(id: e.id, title: e.name)) }
@@ -161,13 +166,7 @@ struct PageView: View {
 		}
 	}
 
-	/// Notes follow the book or the video. Anything without a place goes after, in the order it was added.
-	private func inOrder(_ notes: [Entry], _ kind: String) -> [Entry] {
-		func place(_ n: Entry) -> Double {
-			kind == "video" ? n.meta.t ?? 0 : n.meta.anchor.map { Double($0.page) } ?? .infinity
-		}
-		return notes.sorted { (place($0), $0.created_at) < (place($1), $1.created_at) }
-	}
+	private func inOrder(_ notes: [Entry], _ kind: String) -> [Entry] { Merge.inOrder(notes, kind) }
 
 	/// The chapters either side.
 	private func turn(_ e: Entry, in book: Entry) -> some View {
@@ -380,14 +379,17 @@ struct LeafView: View {
 	var onTime: ((Double) -> Void)?
 	@ObservedObject private var store = Store.shared
 	@State private var hovering = false
-	@State private var editing = false
+	/// Just your words beside it, or the note itself too.
+	private enum Editing { case own, all }
+	@State private var editing: Editing?
 	@State private var deleting = false
 	@State private var showing = false
-	@State private var draft = ""
 
 	private var type: String { e.meta.type ?? "text" }
 	/// For plain text and code your words are the note itself. For everything else they sit beside it.
 	private var isOwn: Bool { type == "text" || type == "code" }
+
+	private var inMiddle: Bool { editing == .all && (isOwn || type == "quote") }
 
 	var body: some View {
 		Group {
@@ -411,8 +413,9 @@ struct LeafView: View {
 		.overlay(alignment: .bottomLeading) { controls.offset(x: wide ? Self.margin - 8 : -8, y: 24) }
 		.id(e.id)
 		.onHover { hovering = $0 }
-		.contextMenu { NoteActions(e: e, edit: edit, delete: { deleting = true }) }
+		.contextMenu { NoteActions(e: e, edit: { editing = .all }, delete: { deleting = true }, onPage: true) }
 		.modifier(NoteDialogs(e: e, deleting: $deleting, showing: $showing))
+		.modifier(MergeTarget(e: e, inset: -10) { store.focus = $0 })
 	}
 
 	@ViewBuilder private var place: some View {
@@ -431,14 +434,14 @@ struct LeafView: View {
 	@ViewBuilder private var middle: some View {
 		VStack(alignment: .leading, spacing: 10) {
 			TryLabel(e: e)
-			if type == "quote", let shape = e.shape {
+			if inMiddle {
+				editor
+			} else if type == "quote", let shape = e.shape {
 				RichText(shape, size: 18, serif: true)
 			} else if type == "quote" {
 				let key = e.meta.key == true
 				Text(e.extra).font(Look.book(key ? 27 : 19, key ? .medium : .regular)).lineSpacing(key ? 5 : 7).textSelection(.enabled)
 					.fixedSize(horizontal: false, vertical: true).frame(maxWidth: 620, alignment: .leading)
-			} else if isOwn && editing {
-				editor
 			} else if e.isBareTry {
 				EmptyView()
 			} else if type == "text" {
@@ -446,54 +449,84 @@ struct LeafView: View {
 			} else {
 				NoteBody(e: e, large: true, showing: $showing)
 			}
-			SourceLabel(e: e)
 		}
 	}
 
 	@ViewBuilder private var own: some View {
-		if isOwn {
+		if isOwn || inMiddle {
 			Color.clear.frame(height: 0)
-		} else if editing {
+		} else if editing != nil {
 			editor
 		} else if !e.body.isEmpty {
 			RichText(e.body).foregroundStyle(Look.pen)
 		} else if !e.pending {
-			Button(Words.ownWords, action: edit).buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(.secondary)
+			Button(Words.ownWords) { editing = .own }.buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(.secondary)
 				.opacity(hovering ? 1 : 0)
 		}
 	}
 
-	private var editor: some View {
-		VStack(alignment: .leading, spacing: 8) {
-			TextField(Words.ownWords, text: $draft, axis: .vertical).lineLimit(3...16).textFieldStyle(.roundedBorder)
-				.font(type == "code" ? .system(size: 13, design: .monospaced) : .system(size: 14))
-			HStack {
-				Button(Words.save) {
-					Task {
-						await store.edit(e, ["body": draft])
-						editing = false
-					}
-				}
-				.keyboardShortcut(.return, modifiers: .command)
-				Button(Words.cancel) { editing = false }
-			}
-		}
-	}
+	private var editor: some View { NoteEditor(e: e, ownOnly: editing == .own) { editing = nil } }
 	private var controls: some View {
-		HStack(spacing: 2) {
+		HStack(spacing: 10) {
 			if type == "quote" && e.shape == nil {
 				Button(Words.keyIdea) { Task { await store.edit(e, ["meta": ["key": e.meta.key != true]]) } }
 					.foregroundStyle(e.meta.key == true ? AnyShapeStyle(Look.pen) : AnyShapeStyle(.secondary))
 			}
-			if isOwn || !e.body.isEmpty { Button(Words.edit, action: edit) }
+			if isOwn || !e.body.isEmpty || type == "quote" { Button(Words.edit) { editing = .all } }
+			if Merging.shared.can(e) { Button(Words.merge) { Merging.shared.choose(e) } }
 			Button(Words.delete) { deleting = true }
+			SourceButton(e: e)
 		}
 		.buttonStyle(.borderless).font(.system(size: 12)).foregroundStyle(.secondary)
-		.disabled(e.pending).opacity(hovering && !editing ? 1 : 0)
+		.disabled(e.pending).opacity(hovering && editing == nil ? 1 : 0)
 	}
-	private func edit() {
-		draft = e.body
-		editing = true
+}
+
+/// Changes a note: what you kept, your own words about it, or both.
+struct NoteEditor: View {
+	let e: Entry
+	let close: () -> Void
+	private let both: Bool
+	@State private var kept: String
+	@State private var own: String
+	@State private var saving = false
+	@State private var trouble: String?
+	@FocusState private var typing: Bool
+	init(e: Entry, ownOnly: Bool = false, close: @escaping () -> Void) {
+		self.e = e
+		self.close = close
+		both = !ownOnly && e.keptText != nil
+		_kept = State(initialValue: e.keptText ?? "")
+		_own = State(initialValue: e.body)
+	}
+	private var isEmpty: Bool { both && kept.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+	var body: some View {
+		VStack(alignment: .leading, spacing: 8) {
+			if both {
+				field(Words.keptText, $kept, Look.book(17, .regular), 2...20).focused($typing)
+			}
+			let font: Font = e.meta.type == "code" ? .system(size: 13, design: .monospaced) : .system(size: 14)
+			if both { field(Words.ownWords, $own, font, 2...16) } else { field(Words.ownWords, $own, font, 3...16).focused($typing) }
+			if let trouble { Text(trouble).foregroundStyle(.red).font(.system(size: 13)) }
+			HStack {
+				Button(Words.save) {
+					saving = true
+					Task {
+						trouble = await Store.shared.save(e, e.changes(kept: both ? kept : e.keptText ?? "", own: own))
+						saving = false
+						if trouble == nil { close() }
+					}
+				}
+				.keyboardShortcut(.return, modifiers: .command).disabled(isEmpty || saving)
+				Button(Words.cancel, action: close)
+			}
+		}
+		// Arriving in a field on the Mac selects everything in it, and the next key would replace it all.
+		.onAppear { typing = (both ? kept : own).isEmpty }
+	}
+	private func field(_ label: String, _ text: Binding<String>, _ font: Font, _ lines: ClosedRange<Int>) -> some View {
+		TextField(label, text: text, axis: .vertical).lineLimit(lines).textFieldStyle(.plain).font(font).lineSpacing(3)
+			.padding(10).background(Look.sunk, in: RoundedRectangle(cornerRadius: 8))
 	}
 }
 
@@ -532,26 +565,13 @@ struct SnippetCard: View {
 	@State private var editing = false
 	@State private var deleting = false
 	@State private var showing = false
-	@State private var draft = ""
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 10) {
 			TryLabel(e: e)
-			main
+			if !editing || (e.meta.type != "code" && e.keptText == nil) { main }
 			if editing {
-				TextField(Words.ownWords, text: $draft, axis: .vertical).lineLimit(3...16).textFieldStyle(.roundedBorder)
-					.font(e.meta.type == "code" ? .system(size: 13, design: .monospaced) : .system(size: 14))
-				HStack {
-					Spacer()
-					Button(Words.cancel) { editing = false }
-					Button(Words.save) {
-						Task {
-							await store.edit(e, ["body": draft])
-							editing = false
-						}
-					}
-					.keyboardShortcut(.return, modifiers: .command)
-				}
+				NoteEditor(e: e) { editing = false }
 			}
 			footer
 		}
@@ -582,10 +602,7 @@ struct SnippetCard: View {
 	private var menu: some View {
 		NoteActions(
 			e: e,
-			edit: {
-				draft = e.body
-				editing = true
-			}, delete: { deleting = true })
+			edit: { editing = true }, delete: { deleting = true })
 	}
 
 	private var footer: some View {
@@ -594,11 +611,10 @@ struct SnippetCard: View {
 			if let t = e.meta.t { Text(clock(t)) }
 			if showsOrigin, e.parent_id != nil {
 				Button(store.origin(e)) { store.open(e) }.buttonStyle(.plain).lineLimit(1)
-			} else if let source = e.meta.source, let label = source.title ?? source.app {
-				if let url = source.url.flatMap(Paste.link) { Link(label, destination: url).lineLimit(1) } else { Text(label).lineLimit(1) }
 			}
 			if e.pending { PendingMark() }
 			Spacer(minLength: 0)
+			SourceButton(e: e).opacity(hovering ? 1 : 0.35)
 			Menu("Note options", systemImage: "ellipsis") { menu }
 				.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(.secondary)
 				.opacity(hovering ? 1 : 0.35)

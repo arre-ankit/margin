@@ -15,8 +15,11 @@ import {
 } from "./api.ts";
 import type { Entry, Kind, Meta } from "./api.ts";
 import { youtubeId } from "./finds.ts";
+import { Icon } from "./icons.tsx";
 import { DrawPad, InkPreview, toPng } from "./ink.tsx";
-import { markdownFrom, tableFromTabs } from "./rich.ts";
+import { tableFromTabs } from "./markdown.ts";
+import { NoteEditor } from "./note-editor.tsx";
+import { markdownFrom } from "./rich.ts";
 import { A } from "./router.tsx";
 import { resultOf } from "./problems.ts";
 import { FINDS, KINDS, RESULTS, WORDS } from "./words.ts";
@@ -622,19 +625,51 @@ export function LinkText({ e }: { e: Entry }) {
 	);
 }
 
-export function Source({ app, title, url }: { app?: string; title?: string; url?: string }) {
-	const label = title || app;
-	const href = url && safeUrl(url);
-	if (!label) {
-		return null;
-	}
-	return href ? (
-		<a className="origin" href={href} target="_blank" rel="noreferrer">
-			{label} ↗
-		</a>
-	) : (
-		<span className="origin">{title && app ? `${title} · ${app}` : label}</span>
+/** Where a note came from. It stays out of the way until you ask. */
+export function Sources({ e }: { e: Entry }) {
+	const all = [e.meta.source ?? [], e.meta.sources ?? []].flat();
+	return (
+		<ul className="sources">
+			{all.map(({ app, title, url }) => {
+				const href = url && safeUrl(url);
+				const name = title && app && !title.endsWith(app) ? `${title} · ${app}` : title || app;
+				return (
+					<li key={url ?? title ?? app}>
+						{href ? (
+							<a href={href} target="_blank" rel="noreferrer">
+								{name || hostOf(href)} ↗
+							</a>
+						) : (
+							name
+						)}
+					</li>
+				);
+			})}
+		</ul>
 	);
+}
+export function SourceButton({
+	e,
+	open,
+	onToggle,
+}: {
+	e: Entry;
+	open: boolean;
+	onToggle: () => void;
+}) {
+	const { source } = e.meta;
+	return source?.title || source?.app || source?.url ? (
+		<button
+			type="button"
+			className="info"
+			aria-label={WORDS.cameFrom}
+			title={WORDS.cameFrom}
+			aria-expanded={open}
+			onClick={onToggle}
+		>
+			<Icon name="info" />
+		</button>
+	) : null;
 }
 
 export function SnippetCard({
@@ -652,7 +687,7 @@ export function SnippetCard({
 }) {
 	const [editing, setEditing] = useState(false);
 	const [linking, setLinking] = useState(false);
-	const [text, setText] = useState(e.body);
+	const [sourced, setSourced] = useState(false);
 	const [error, setError] = useState("");
 	const ref = useRef<HTMLElement>(null);
 	useEffect(() => {
@@ -682,41 +717,8 @@ export function SnippetCard({
 			id={`n-${e.id}`}
 			className={`card snippet type-${type} ${focused ? "focused" : ""}`}
 		>
-			{editing ? (
-				<form
-					onSubmit={(ev) => {
-						ev.preventDefault();
-						patch(e.id, { body: text }).then(() => setEditing(false), fail);
-					}}
-				>
-					{type === "quote" && <blockquote>{e.extra}</blockquote>}
-					<textarea
-						autoFocus
-						aria-label="Your note"
-						className={type === "code" ? "mono" : ""}
-						placeholder={WORDS.ownWords}
-						rows={Math.min(16, Math.max(3, text.split("\n").length + 1))}
-						value={text}
-						onChange={(ev) => setText(ev.target.value)}
-						onKeyDown={(ev) => {
-							if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) {
-								ev.currentTarget.form!.requestSubmit();
-							}
-						}}
-					/>
-					<div className="row">
-						<span className="grow" />
-						<button type="button" onClick={() => setEditing(false)}>
-							Cancel
-						</button>
-						<button type="submit" className="primary">
-							Save
-						</button>
-					</div>
-				</form>
-			) : (
-				<SnippetBody e={e} />
-			)}
+			{editing ? <NoteEditor e={e} onClose={() => setEditing(false)} /> : <SnippetBody e={e} />}
+			{sourced && <Sources e={e} />}
 			{error && <p className="error">{error}</p>}
 			<footer>
 				{anchor && onAnchor && (
@@ -734,18 +736,12 @@ export function SnippetCard({
 						{originOf(e) || e.topic}
 					</A>
 				)}
-				{e.meta.source && <Source {...e.meta.source} />}
 				<span className="grow" />
 				<span className="actions">
+					<SourceButton e={e} open={sourced} onToggle={() => setSourced(!sourced)} />
 					{!editing && type !== "ink" && (
-						<button
-							type="button"
-							onClick={() => {
-								setText(e.body);
-								setEditing(true);
-							}}
-						>
-							{type === "quote" && !e.body ? WORDS.addNote : WORDS.edit}
+						<button type="button" onClick={() => setEditing(true)}>
+							{WORDS.edit}
 						</button>
 					)}
 					<button type="button" onClick={() => setLinking(true)}>

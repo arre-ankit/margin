@@ -7,6 +7,10 @@ import { InkSurface, INKS, PenTools } from "./ink.tsx";
 import type { Pen, Stroke } from "./ink.tsx";
 import { WORDS } from "./words.ts";
 
+/** Where a note was marked on this page. A merged note can be marked on more than one. */
+const anchorOn = (e: Entry, page: number) =>
+	[e.meta.anchor, ...(e.meta.also ?? [])].find((a) => a?.page === page);
+
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const OPTIONS = {
 	cMapUrl: "/pdfjs/cmaps/",
@@ -163,7 +167,7 @@ function Page({
 				<>
 					<canvas ref={canvas} role="img" aria-label={`Page ${number}`} />
 					{marks.flatMap((m) =>
-						(m.meta.anchor?.rects ?? []).map((r, i) => (
+						anchorOn(m, number)?.rects?.map((r, i) => (
 							<button
 								key={m.id + i}
 								type="button"
@@ -606,7 +610,7 @@ export function PdfReader({
 							pen={pen}
 							flash={flash}
 							ink={inkOn(n)}
-							marks={snippets.filter((s) => s.meta.anchor?.page === n && s.meta.type !== "ink")}
+							marks={snippets.filter((s) => anchorOn(s, n) && s.meta.type !== "ink")}
 							onInk={inkChanged}
 							onClip={(blob, anchor) => guard(on.onClip(blob, anchor))}
 							onMark={on.onMark}

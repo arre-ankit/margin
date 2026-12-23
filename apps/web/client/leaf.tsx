@@ -10,9 +10,12 @@ import {
 	Markdown,
 	Quote,
 	SnippetBody,
-	Source,
+	SourceButton,
+	Sources,
 } from "./snippets.tsx";
-import { tableFromTabs } from "./rich.ts";
+import { tableFromTabs } from "./markdown.ts";
+import { useMergeTarget, useMerging } from "./merging.tsx";
+import { NoteEditor } from "./note-editor.tsx";
 import { day, resultOf } from "./problems.ts";
 import { WORDS } from "./words.ts";
 
@@ -48,9 +51,12 @@ export function Leaf({
 	onAnchor?: ((e: Entry) => void) | undefined;
 	onTime?: ((t: number) => void) | undefined;
 }) {
-	const [editing, setEditing] = useState(false);
+	/** "own" is just your words beside it; "all" is the note itself too. */
+	const [editing, setEditing] = useState<false | "own" | "all">(false);
+	const merging = useMerging();
+	const target = useMergeTarget(e);
 	const [linking, setLinking] = useState(false);
-	const [text, setText] = useState(e.body);
+	const [sourced, setSourced] = useState(false);
 	const [error, setError] = useState("");
 	const ref = useRef<HTMLElement>(null);
 	useEffect(() => {
@@ -65,8 +71,13 @@ export function Leaf({
 	// Your own words are the note itself for plain text and code; for everything else they sit beside it.
 	const beside = type !== "text" && type !== "code";
 
+	const inKept = editing === "all" && (!beside || type === "quote");
+	const editor = <NoteEditor e={e} ownOnly={editing === "own"} onClose={() => setEditing(false)} />;
+
 	let kept: ReactNode;
-	if (type === "quote") {
+	if (inKept) {
+		kept = editor;
+	} else if (type === "quote") {
 		kept = <Quote e={e} />;
 	} else if (type === "image" && media) {
 		kept = <Zoomable src={media} alt={e.body || e.extra || WORDS.picture} />;
@@ -75,42 +86,6 @@ export function Leaf({
 	} else {
 		kept = <SnippetBody e={beside ? { ...e, body: "" } : e} />;
 	}
-	const editor = (
-		<form
-			className="own-editor"
-			onSubmit={(ev) => {
-				ev.preventDefault();
-				patch(e.id, { body: text }).then(() => setEditing(false), fail);
-			}}
-		>
-			<textarea
-				autoFocus
-				aria-label={WORDS.ownWords}
-				className={type === "code" ? "mono" : ""}
-				placeholder={WORDS.ownWords}
-				rows={Math.min(16, Math.max(3, text.split("\n").length + 1))}
-				value={text}
-				onChange={(ev) => setText(ev.target.value)}
-				onKeyDown={(ev) => {
-					if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) {
-						ev.currentTarget.form!.requestSubmit();
-					}
-				}}
-			/>
-			<div className="row">
-				<button type="submit" className="primary">
-					{WORDS.save}
-				</button>
-				<button type="button" onClick={() => setEditing(false)}>
-					{WORDS.cancel}
-				</button>
-			</div>
-		</form>
-	);
-	const edit = () => {
-		setText(e.body);
-		setEditing(true);
-	};
 	if (editing && type === "drawing") {
 		return (
 			<DrawPad
@@ -128,7 +103,7 @@ export function Leaf({
 	return (
 		<article
 			ref={ref}
-			className={`leaf leaf-${type} ${key ? "key" : ""} ${focused ? "arrived" : ""}`}
+			className={`leaf leaf-${type} ${key ? "key" : ""} ${focused ? "arrived" : ""} ${target.className}`}
 		>
 			<div className="where">
 				{/* A page number is only worth showing when it opens the PDF there. */}
@@ -153,23 +128,23 @@ export function Leaf({
 						<strong>{resultOf(e.meta.result)?.label}</strong> <small>{day(e.created_at)}</small>
 					</p>
 				)}
-				{editing && !beside ? editor : kept}
-				{e.meta.source && <Source {...e.meta.source} />}
+				{kept}
+				{sourced && <Sources e={e} />}
 			</div>
 			{beside && (
 				<div className="own">
-					{editing ? (
+					{inKept ? null : editing ? (
 						editor
 					) : e.body ? (
 						<Markdown text={e.body} />
 					) : (
-						<button type="button" className="own-empty" onClick={edit}>
+						<button type="button" className="own-empty" onClick={() => setEditing("own")}>
 							{WORDS.ownWords}
 						</button>
 					)}
 				</div>
 			)}
-			<div className="leaf-actions">
+			<div className="leaf-actions" hidden={Boolean(editing)}>
 				{type === "quote" && !shaped && (
 					<button
 						type="button"
@@ -179,14 +154,20 @@ export function Leaf({
 						{WORDS.keyIdea}
 					</button>
 				)}
-				{(!beside || e.body || type === "drawing") && (
-					<button type="button" onClick={edit}>
+				{(!beside || e.body || type === "drawing" || type === "quote") && (
+					<button type="button" onClick={() => setEditing("all")}>
 						{WORDS.edit}
+					</button>
+				)}
+				{merging?.can(e) && (
+					<button type="button" title={WORDS.mergeWith} onClick={() => merging.choose(e)}>
+						{WORDS.merge}
 					</button>
 				)}
 				<button type="button" onClick={() => setLinking(true)}>
 					{e.links ? `${WORDS.linked} ${e.links}` : WORDS.link}
 				</button>
+				<SourceButton e={e} open={sourced} onToggle={() => setSourced(!sourced)} />
 				<DeleteButton onDelete={() => remove(e.id).catch(fail)} />
 			</div>
 			{error && (
@@ -194,6 +175,7 @@ export function Leaf({
 					{error}
 				</p>
 			)}
+			{target.button}
 			{linking && <LinkPicker entry={e} onClose={() => setLinking(false)} />}
 		</article>
 	);

@@ -72,8 +72,11 @@ struct NoteActions: View {
 	let e: Entry
 	let edit: () -> Void
 	let delete: () -> Void
+	/// On its own page a note can be merged with its neighbors.
+	var onPage = false
 	var body: some View {
-		Button(e.meta.type == "quote" && e.body.isEmpty ? Words.addNote : Words.edit, action: edit).disabled(e.pending)
+		Button(Words.edit, action: edit).disabled(e.pending)
+		if onPage && Merging.shared.can(e) { Button(Words.mergeWith) { Merging.shared.choose(e) } }
 		Button("Copy text") {
 			Device.copy([e.extra, e.body].filter { !$0.isEmpty }.joined(separator: "\n\n"))
 		}

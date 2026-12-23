@@ -27,6 +27,8 @@ export type Meta = {
 	/** The topics after the first, which is the entry's own. */
 	topics?: Array<string>;
 	anchor?: Anchor;
+	/** Other PDF pages a merged note was marked on. */
+	also?: Array<Anchor>;
 	strokes?: Array<Stroke>;
 	height?: number;
 	t?: number;
@@ -61,6 +63,8 @@ export type Meta = {
 	cover?: number;
 	/** Where a Mac capture was taken. */
 	source?: { app?: string; title?: string; url?: string };
+	/** Where the rest of a merged note came from. */
+	sources?: Array<{ app?: string; title?: string; url?: string }>;
 };
 export type FileInfo = {
 	id: string;

@@ -6,6 +6,7 @@ struct PageView: View {
 	let id: String
 	@State var focus: String?
 	@ObservedObject private var store = Store.shared
+	@ObservedObject private var merging = Merging.shared
 	@Environment(\.dismiss) private var dismiss
 	@Environment(\.verticalSizeClass) private var height
 	@Environment(\.open) private var open
@@ -35,7 +36,13 @@ struct PageView: View {
 			sheet(e, notes)
 		}
 		.background(Look.ground)
-		.safeAreaInset(edge: .bottom) { Composer(parent: e, playback: e.meta.youtube == nil ? nil : playback) { focus = $0 } }
+		.safeAreaInset(edge: .bottom) {
+			VStack(spacing: 10) {
+				MergeBar()
+				Composer(parent: e, playback: e.meta.youtube == nil ? nil : playback) { focus = $0 }
+			}
+			.animation(.snappy, value: merging.chosen).animation(.snappy, value: merging.gone)
+		}
 		.toolbar(.hidden, for: .tabBar)
 		.onAppear {
 			Reading.shared.set(visit, true)
@@ -44,6 +51,7 @@ struct PageView: View {
 		}
 		.onDisappear {
 			Reading.shared.set(visit, false)
+			merging.close()
 			playback.pause()
 		}
 		.navigationBarTitleDisplayMode(.inline)
@@ -124,11 +132,11 @@ struct PageView: View {
 			ForEach(parts.indices, id: \.self) { i in
 				let part = parts[i]
 				if let mark = part.mark { MarkRow(mark: mark) { playback.seek(mark.t) }.padding(.bottom, part.notes.isEmpty ? -28 : -14) }
-				ForEach(part.notes) { Leaf(e: $0, focused: focus == $0.id, onTime: { playback.seek($0) }) }
+				ForEach(part.notes) { Leaf(e: $0, focused: focus == $0.id, onTime: { playback.seek($0) }, onMerged: { focus = $0 }) }
 			}
 		} else {
 			let onTime: ((Double) -> Void)? = e.kind == "video" ? { playback.seek($0) } : nil
-			ForEach(inOrder(notes, e.kind)) { Leaf(e: $0, focused: focus == $0.id, onTime: onTime) }
+			ForEach(inOrder(notes, e.kind)) { Leaf(e: $0, focused: focus == $0.id, onTime: onTime, onMerged: { focus = $0 }) }
 		}
 	}
 
@@ -140,16 +148,13 @@ struct PageView: View {
 			VStack(alignment: .leading, spacing: 18) {
 				Text(s.label).font(.headline)
 				if mine.isEmpty { Text(s.id == Problems.stage ? Words.notTried : s.hint).foregroundStyle(.secondary) }
-				ForEach(mine) { Leaf(e: $0, focused: focus == $0.id) }
+				ForEach(mine) { Leaf(e: $0, focused: focus == $0.id, onMerged: { focus = $0 }) }
 				if s.id == Problems.stage { tryButton }
 			}
 		}
 	}
 
-	private func inOrder(_ notes: [Entry], _ kind: String) -> [Entry] {
-		func place(_ n: Entry) -> Double { kind == "video" ? n.meta.t ?? 0 : n.meta.anchor.map { Double($0.page) } ?? .infinity }
-		return notes.sorted { (place($0), $0.created_at) < (place($1), $1.created_at) }
-	}
+	private func inOrder(_ notes: [Entry], _ kind: String) -> [Entry] { Merge.inOrder(notes, kind) }
 
 	private func heading(_ e: Entry, count: Int) -> some View {
 		let live = store.page?.id == id
@@ -280,7 +285,9 @@ struct Leaf: View {
 	let e: Entry
 	let focused: Bool
 	var onTime: ((Double) -> Void)?
+	let onMerged: (String) -> Void
 	@ObservedObject private var store = Store.shared
+	@ObservedObject private var merging = Merging.shared
 	@State private var showing = false
 	private var type: String { e.meta.type ?? "text" }
 	var body: some View {
@@ -311,14 +318,18 @@ struct Leaf: View {
 				NoteBody(e: e, large: true, showing: $showing)
 			}
 			if type != "text" && type != "code" && !e.body.isEmpty { RichText(e.body, size: 16).foregroundStyle(Look.pen) }
-			SourceLabel(e: e)
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.padding(12)
 		.background(focused ? Look.card : .clear, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 		.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
 		.contentShape(Rectangle())
-		.modifier(NoteMenu(e: e, showing: $showing))
+		.modifier(NoteMenu(e: e, onPage: true, showing: $showing))
+		// In the gap below the note, so it never adds a line of its own.
+		.overlay(alignment: .bottomTrailing) {
+			if merging.chosen == nil { SourceButton(e: e).font(.footnote).padding(12).contentShape(Rectangle()).offset(y: 18).opacity(0.7) }
+		}
+		.modifier(MergeTarget(e: e, onMerged: onMerged))
 		.padding(-12)
 		.id(e.id)
 	}
@@ -327,6 +338,8 @@ struct Leaf: View {
 /// Touch and hold a note for everything you can do with it.
 struct NoteMenu: ViewModifier {
 	let e: Entry
+	/// On its own page a note can be merged with its neighbors.
+	var onPage = false
 	@Binding var showing: Bool
 	@ObservedObject private var store = Store.shared
 	@State private var editing = false
@@ -342,7 +355,8 @@ struct NoteMenu: ViewModifier {
 					}
 					.disabled(e.pending)
 				}
-				Button(beside && e.body.isEmpty ? Words.ownWords : Words.edit, systemImage: "pencil") { editing = true }.disabled(e.pending)
+				Button(beside && e.body.isEmpty && e.keptText == nil ? Words.ownWords : Words.edit, systemImage: "pencil") { editing = true }.disabled(e.pending)
+				if onPage && Merging.shared.can(e) { Button(Words.mergeWith, systemImage: "arrow.triangle.merge") { Merging.shared.choose(e) } }
 				Button("\(Words.link)…", systemImage: "link") { linking = true }.disabled(e.pending)
 				let words = [e.extra, e.body].filter { !$0.isEmpty }.joined(separator: "\n\n")
 				if !words.isEmpty {
@@ -415,34 +429,59 @@ struct FullScreen: View {
 struct EditNoteSheet: View {
 	let e: Entry
 	@Environment(\.dismiss) private var dismiss
-	@State private var text = ""
+	@State private var kept: String
+	@State private var own: String
+	@State private var saving = false
+	@State private var trouble: String?
 	@FocusState private var typing: Bool
+	@FocusState private var typingOwn: Bool
+	init(e: Entry) {
+		self.e = e
+		_kept = State(initialValue: e.keptText ?? "")
+		_own = State(initialValue: e.body)
+	}
+	private var isCode: Bool { e.meta.type == "code" }
+	private var hasKept: Bool { e.keptText != nil }
+	private var isEmpty: Bool { hasKept && kept.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 	var body: some View {
 		NavigationStack {
-			VStack(alignment: .leading, spacing: 16) {
-				if e.meta.type == "quote" { Text(e.shape == nil ? e.extra : e.name).font(Look.book(16, .regular)).foregroundStyle(.secondary).lineLimit(4) }
-				TextEditor(text: $text).focused($typing).scrollContentBackground(.hidden)
-					.font(e.meta.type == "code" ? .system(.callout, design: .monospaced) : .body)
-					.autocorrectionDisabled(e.meta.type == "code")
+			ScrollView {
+				VStack(alignment: .leading, spacing: 10) {
+					if let trouble { Text(trouble).foregroundStyle(.red) }
+					if hasKept {
+						label(Words.keptText)
+						TextField(Words.keptText, text: $kept, axis: .vertical).font(Look.book(18, .regular)).lineSpacing(5).focused($typing).box()
+						label(Words.ownWords).padding(.top, 10)
+					}
+					TextField(Words.ownWords, text: $own, axis: .vertical).lineLimit((hasKept ? 2 : 6)...)
+						.font(isCode ? .system(.callout, design: .monospaced) : .body).autocorrectionDisabled(isCode)
+						.textInputAutocapitalization(isCode ? .never : .sentences).focused($typingOwn).box()
+				}
+				.padding(20)
 			}
-			.padding(20).background(Look.ground)
-			.navigationTitle(e.meta.type == "text" || e.meta.type == "code" ? Words.edit : Words.ownWords).navigationBarTitleDisplayMode(.inline)
+			.background(Look.ground)
+			.navigationTitle(hasKept || isCode || e.meta.type == "text" ? Words.edit : Words.ownWords).navigationBarTitleDisplayMode(.inline)
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
-				ToolbarItem(placement: .confirmationAction) {
-					Button(Words.save, systemImage: "checkmark") {
-						Task { await Store.shared.edit(e, ["body": text]) }
-						dismiss()
-					}
-				}
+				ToolbarItem(placement: .confirmationAction) { Button(Words.save, systemImage: "checkmark", action: save).disabled(isEmpty || saving) }
 			}
 		}
 		.presentationDetents([.medium, .large])
-		.onAppear {
-			text = e.body
-			typing = true
+		.interactiveDismissDisabled(own != e.body || kept != e.keptText ?? "")
+		.onAppear { if hasKept { typing = true } else { typingOwn = true } }
+	}
+	private func label(_ text: String) -> some View { Text(text).font(.footnote).foregroundStyle(.secondary) }
+	private func save() {
+		saving = true
+		Task {
+			trouble = await Store.shared.save(e, e.changes(kept: kept, own: own))
+			saving = false
+			if trouble == nil { dismiss() }
 		}
 	}
+}
+extension View {
+	fileprivate func box() -> some View { padding(14).background(Look.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
 }
 
 struct EditPageSheet: View {

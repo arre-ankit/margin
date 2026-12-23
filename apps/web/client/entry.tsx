@@ -15,6 +15,7 @@ import type { Anchor, Entry, EntryPage, Mark } from "./api.ts";
 import { BookEdge } from "./book-edge.tsx";
 import { Cover } from "./cover.tsx";
 import { Leaf } from "./leaf.tsx";
+import { MergeNotes } from "./merging.tsx";
 import { A, go } from "./router.tsx";
 import { againAt, day, isDue } from "./problems.ts";
 import { Topics } from "./kept.tsx";
@@ -172,6 +173,10 @@ export function EntryView({
 				: (a.meta.anchor?.page ?? 1e6) - (b.meta.anchor?.page ?? 1e6)) ||
 			a.created_at - b.created_at,
 	);
+	const shownNotes =
+		entry.kind === "problem"
+			? STAGES.flatMap((stage) => snippets.filter((s) => (s.meta.stage ?? "notes") === stage.id))
+			: inOrder;
 	const write = (
 		<Composer
 			parentId={id}
@@ -207,48 +212,50 @@ export function EntryView({
 					/>
 				)}
 				{entry.kind === "problem" && <ProblemTop key={id} entry={entry} />}
-				{entry.kind === "problem" ? (
-					STAGES.filter((stage) => !testing || stage.id === "first").map((stage) => (
-						<section key={stage.id} className="stage-block">
-							<h2>{testing ? WORDS.timeAgain : stage.label}</h2>
-							{testing && (
-								<p className="muted inset">
-									{WORDS.hiddenNotes}{" "}
-									<button type="button" className="text" onClick={() => setShown(id)}>
-										{WORDS.showNotes}
-									</button>
-								</p>
+				<MergeNotes key={id} notes={shownNotes} onMerged={setFocus}>
+					{entry.kind === "problem" ? (
+						STAGES.filter((stage) => !testing || stage.id === "first").map((stage) => (
+							<section key={stage.id} className="stage-block">
+								<h2>{testing ? WORDS.timeAgain : stage.label}</h2>
+								{testing && (
+									<p className="muted inset">
+										{WORDS.hiddenNotes}{" "}
+										<button type="button" className="text" onClick={() => setShown(id)}>
+											{WORDS.showNotes}
+										</button>
+									</p>
+								)}
+								{(testing ? [] : snippets)
+									.filter((s) => (s.meta.stage ?? "notes") === stage.id)
+									.map(card)}
+								<Composer
+									parentId={id}
+									start={stage.code ? "code" : "text"}
+									placeholder={stage.hint}
+									meta={() => ({ stage: stage.id })}
+									results={stage.id === "first"}
+								/>
+							</section>
+						))
+					) : (
+						<section>
+							{entry.kind === "book" && <h2>Notes on the whole book</h2>}
+							{/* While a video plays you write as you go, so writing comes first there. */}
+							{isVideo && write}
+							{entry.meta.chapters?.length ? (
+								<Outline
+									marks={entry.meta.chapters}
+									notes={inOrder}
+									card={card}
+									onTime={(t) => seek.current?.(t)}
+								/>
+							) : (
+								<div className="sheet">{inOrder.map(card)}</div>
 							)}
-							{(testing ? [] : snippets)
-								.filter((s) => (s.meta.stage ?? "notes") === stage.id)
-								.map(card)}
-							<Composer
-								parentId={id}
-								start={stage.code ? "code" : "text"}
-								placeholder={stage.hint}
-								meta={() => ({ stage: stage.id })}
-								results={stage.id === "first"}
-							/>
+							{!isVideo && write}
 						</section>
-					))
-				) : (
-					<section>
-						{entry.kind === "book" && <h2>Notes on the whole book</h2>}
-						{/* While a video plays you write as you go, so writing comes first there. */}
-						{isVideo && write}
-						{entry.meta.chapters?.length ? (
-							<Outline
-								marks={entry.meta.chapters}
-								notes={inOrder}
-								card={card}
-								onTime={(t) => seek.current?.(t)}
-							/>
-						) : (
-							<div className="sheet">{inOrder.map(card)}</div>
-						)}
-						{!isVideo && write}
-					</section>
-				)}
+					)}
+				</MergeNotes>
 				{entry.kind === "chapter" && book && <Turn book={book.id} here={id} />}
 				<Connections entry={entry} links={links} onPeek={onPeek} />
 			</div>

@@ -63,7 +63,7 @@ const later = async (ms: number) =>
 
 it("refuses every private route to a stranger", async () => {
 	const id = crypto.randomUUID();
-	const routes = `GET /session,GET /topics,POST /topics,GET /entries,POST /entries,GET /entries/${id},PATCH /entries/${id},DELETE /entries/${id},PUT /entries/${id}/files/media,GET /entries/${id}/related,GET /files/${id},GET /trash,POST /trash/${id}/restore,DELETE /trash/${id},POST /links,DELETE /links/a/b,GET /search,POST /ask,GET /books,GET /books/OL1W/chapters,GET /youtube/aaaaaaaaaaa,GET /passkeys,POST /passkeys/options,POST /passkeys,DELETE /passkeys/x,POST /logout/everywhere`;
+	const routes = `GET /session,GET /topics,POST /topics,GET /entries,POST /entries,GET /entries/${id},PATCH /entries/${id},DELETE /entries/${id},PUT /entries/${id}/files/media,GET /entries/${id}/related,POST /entries/${id}/merge,POST /entries/${id}/unmerge,GET /files/${id},GET /trash,POST /trash/${id}/restore,DELETE /trash/${id},POST /links,DELETE /links/a/b,GET /search,POST /ask,GET /books,GET /books/OL1W/chapters,GET /youtube/aaaaaaaaaaa,GET /passkeys,POST /passkeys/options,POST /passkeys,DELETE /passkeys/x,POST /logout/everywhere`;
 	for (const route of routes.split(",")) {
 		const [method, path] = route.split(" ") as [string, string];
 		expect([route, (await call(method, path)).status]).toEqual([route, 401]);

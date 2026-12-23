@@ -114,6 +114,15 @@ public actor API {
 	public func edit(_ id: String, _ fields: [String: Any]) async throws {
 		_ = try await send("/entries/\(id)", "PATCH", body: JSONSerialization.data(withJSONObject: fields))
 	}
+	public struct Merged: Decodable, Sendable {
+		/// The note that holds both now, and the one that went to the trash.
+		public let id: String, gone: String
+	}
+	/// Joins two notes from the same page, in this order.
+	public func merge(_ first: String, _ second: String) async throws -> Merged {
+		try await JSONDecoder().decode(Merged.self, from: send("/entries/\(first)/merge", "POST", body: JSONEncoder().encode(["with": second])))
+	}
+	public func unmerge(_ gone: String) async throws { _ = try await send("/entries/\(gone)/unmerge", "POST") }
 	public func delete(_ id: String) async throws { _ = try await send("/entries/\(id)", "DELETE") }
 
 	public struct Trashed: Decodable, Identifiable, Sendable {

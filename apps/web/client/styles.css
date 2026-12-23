@@ -1307,17 +1307,30 @@ blockquote.rich .md {
 blockquote.rich .md :is(h1, h2, h3, h4) {
 	font: 600 1.12em/1.35 var(--book);
 }
+blockquote.rich .md > :first-child {
+	margin-top: 0;
+}
+.leaf-actions[hidden] {
+	display: none;
+}
 .leaf-text .md {
 	font-size: 17px;
 	line-height: 1.65;
 	max-width: 38em;
 }
-.kept .origin {
+.sources {
+	list-style: none;
+	padding-top: 10px;
+	font-size: 13px;
+	color: var(--soft);
+}
+.info .icon {
 	display: block;
-	padding: 10px 0 0;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	width: 17px;
+	height: 17px;
+}
+.info[aria-expanded="true"] {
+	color: var(--pen);
 }
 .own {
 	color: var(--pen);
@@ -1346,6 +1359,12 @@ blockquote.rich .md :is(h1, h2, h3, h4) {
 }
 .own-editor textarea {
 	font-size: 15px;
+}
+.own-editor .kept-field {
+	display: grid;
+}
+.own-editor .kept-field textarea {
+	font: 400 18px/1.55 var(--book);
 }
 .zoomable {
 	display: block;
@@ -1439,6 +1458,57 @@ blockquote.rich .md :is(h1, h2, h3, h4) {
 	border-radius: 14px;
 	background: var(--card);
 	animation: arrive 2.4s ease-out forwards;
+}
+/* Picking the note to merge with. */
+.merge-chosen::after,
+.merge-target {
+	content: "";
+	position: absolute;
+	inset: -14px -18px;
+	min-height: 0;
+	padding: 0;
+	border-radius: 14px;
+}
+.merge-chosen::after {
+	border: 2px solid var(--marker);
+	pointer-events: none;
+}
+.merge-target {
+	z-index: 2;
+	cursor: pointer;
+	background: none;
+	border: 1.5px dashed var(--soft);
+}
+.merge-target:is(:hover, :focus-visible):not(:disabled) {
+	border: 2px solid var(--pen);
+	background: color-mix(in srgb, var(--pen) 12%, transparent);
+}
+.merge-not {
+	opacity: 0.35;
+}
+.leaf:is(.merge-chosen, .merge-option, .merge-not) :is(.leaf-actions, .own-empty) {
+	visibility: hidden;
+}
+.merge-bar {
+	position: fixed;
+	z-index: 30;
+	left: 50%;
+	bottom: 24px;
+	translate: -50% 0;
+	width: max-content;
+	max-width: calc(100vw - 24px);
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 8px 8px 18px;
+	border-radius: 16px;
+	background: var(--card);
+	box-shadow:
+		0 0 0 1px var(--line),
+		0 12px 32px rgb(0 0 0 / 0.24);
+}
+.merge-bar button {
+	flex: none;
 }
 @keyframes arrive {
 	60% {
@@ -1545,6 +1615,12 @@ blockquote.rich .md :is(h1, h2, h3, h4) {
 	}
 	.leaf.key blockquote {
 		font-size: 25px;
+	}
+	/* Room beside a note is tighter than the outline around it. */
+	.leaf.arrived::before,
+	.merge-chosen::after,
+	.merge-target {
+		inset: -14px -10px;
 	}
 }
 @media (max-width: 860px) {
