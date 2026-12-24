@@ -1385,22 +1385,25 @@ blockquote.rich .md > :first-child {
 	object-fit: contain;
 }
 .lightbox {
-	width: auto;
-	max-width: calc(100vw - 48px);
-	max-height: calc(100dvh - 48px);
+	width: min(calc(100vw - 48px), calc((100dvh - 48px) * var(--shape, 1)), var(--most, 100vw));
+	max-width: none;
+	max-height: none;
 	padding: 0;
+	overflow: hidden;
 	background: #fff;
 	border-radius: 10px;
 }
 .lightbox button {
+	display: block;
+	width: 100%;
 	padding: 0;
 	cursor: zoom-out;
 	border-radius: 0;
 }
 .lightbox img {
 	display: block;
-	max-width: calc(100vw - 48px);
-	max-height: calc(100dvh - 48px);
+	width: 100%;
+	height: auto;
 }
 .kept .ink-preview {
 	border-radius: 10px;

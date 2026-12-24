@@ -22,10 +22,20 @@ import { WORDS } from "./words.ts";
 /** A picture that opens full size, since diagrams are rarely readable small. */
 function Zoomable({ src, alt }: { src: string; alt: string }) {
 	const ref = useRef<HTMLDialogElement>(null);
+	const small = useRef<HTMLImageElement>(null);
+	// The box takes the picture's own shape, so nothing shows around it.
+	const open = () => {
+		const { naturalWidth: w, naturalHeight: h } = small.current!;
+		if (w && h) {
+			ref.current!.style.setProperty("--shape", String(w / h));
+			ref.current!.style.setProperty("--most", `${w * 3}px`);
+		}
+		ref.current!.showModal();
+	};
 	return (
 		<>
-			<button type="button" className="zoomable" onClick={() => ref.current!.showModal()}>
-				<img src={src} alt={alt} loading="lazy" />
+			<button type="button" className="zoomable" onClick={open}>
+				<img ref={small} src={src} alt={alt} loading="lazy" />
 			</button>
 			<dialog ref={ref} className="lightbox" aria-label={alt}>
 				<button type="button" aria-label="Close" onClick={() => ref.current!.close()}>
